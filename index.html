@@ -224,5 +224,119 @@ const CaptainApp=window.CaptainApp={
 draw();locate(true);if(S.online){S.since=Date.now();spawnT=setInterval(spawn,10000)}
 })();
 </script>
+  <!-- 1. ربط ملف الـ Manifest الأساسي لاستخراج الـ APK -->
+<script>
+  // إضافة رابط manifest تلقائياً في رأس الصفحة إذا لم يكن موجوداً
+  if (!document.querySelector('link[rel="manifest"]')) {
+    const manifestLink = document.createElement('link');
+    manifestLink.rel = 'manifest';
+    manifestLink.href = 'manifest.json';
+    document.head.appendChild(manifestLink);
+  }
+
+  // تسجيل Service Worker ليعمل التطبيق بدون أخطاء في PWABuilder
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(err => console.log('SW:', err));
+    });
+  }
+</script>
+
+<!-- 2. مكتبات Firebase للربط اللحظي مع تطبيق الزبون -->
+<script src="https://gstatic.com"></script>
+<script src="https://gstatic.com"></script>
+
+<script>
+  // إعدادات مشروعك في Firebase (ضع بياناتك الحقيقية هنا لاحقاً)
+  const firebaseConfig = {
+    apiKey: "YOUR_API_KEY",
+    authDomain: "YOUR_https://firebaseapp.com",
+    databaseURL: "https://YOUR_https://firebaseio.com",
+    projectId: "YOUR_PROJECT",
+    storageBucket: "YOUR_https://appspot.com",
+    messagingSenderId: "YOUR_SENDER_ID",
+    appId: "YOUR_APP_ID"
+  };
+
+  let db = null;
+  try {
+    if (firebaseConfig.apiKey !== "YOUR_API_KEY") {
+      firebase.initializeApp(firebaseConfig);
+      db = firebase.database();
+    }
+  } catch (e) { console.log("بانتظار إعداد مفاتيح Firebase"); }
+
+  const captainId = "captain_101";
+  let isOnline = false;
+  let gpsWatchId = null;
+
+  // دالة تبديل حالة الكابتن (متصل / غير متصل) وتشغيل GPS
+  function toggleStatusAction(statusElement) {
+    isOnline = !isOnline;
+    statusElement.textContent = isOnline ? "متصل" : "غير متصل";
+    statusElement.style.backgroundColor = isOnline ? "#10B981" : ""; // أخضر عند الاتصال
+
+    if (isOnline) {
+      // تفعيل GPS
+      if (navigator.geolocation) {
+        gpsWatchId = navigator.geolocation.watchPosition((pos) => {
+          if (db) {
+            db.ref('captains/' + captainId).update({
+              status: 'online',
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              lastUpdated: Date.now()
+            });
+          }
+        }, (err) => console.warn("يرجى تفعيل صلاحية الموقع GPS"), { enableHighAccuracy: true });
+      }
+      if (db) listenForIncomingRides();
+      alert("أنت الآن متصل وجاهز لاستقبال الطلبات");
+    } else {
+      if (gpsWatchId) navigator.geolocation.clearWatch(gpsWatchId);
+      if (db) {
+        db.ref('captains/' + captainId).update({ status: 'offline' });
+        db.ref('rides').off();
+      }
+      alert("تم التحويل إلى وضع غير متصل");
+    }
+  }
+
+  // الاستماع لطلبات الزبائن الجديدة
+  function listenForIncomingRides() {
+    db.ref('rides').orderByChild('status').equalTo('pending').on('child_added', (snapshot) => {
+      const rideId = snapshot.key;
+      const ride = snapshot.val();
+      
+      const accept = confirm(
+        `🔔 طلب رحلة جديد!\n` +
+        `من: ${ride.pickupAddress || 'موقع الزبون'}\n` +
+        `إلى: ${ride.dropoffAddress || 'الوجهة'}\n` +
+        `الأجرة: ${ride.fare || 'غير محددة'} د.ع\n\n` +
+        `هل تريد قبول الرحلة؟`
+      );
+
+      if (accept) {
+        db.ref('rides/' + rideId).update({
+          status: 'accepted',
+          captainId: captainId,
+          acceptedAt: Date.now()
+        }).then(() => alert("تم قبول الرحلة! توجه للزبون الآن."));
+      }
+    });
+  }
+
+  // ربط زر "غير متصل" الموجود في تصميمك تلقائياً عند فتح التطبيق
+  document.addEventListener("DOMContentLoaded", () => {
+    const allElements = document.querySelectorAll('button, div, span');
+    allElements.forEach(el => {
+      if (el.textContent.trim() === "غير متصل") {
+        el.style.cursor = "pointer";
+        el.addEventListener("click", () => toggleStatusAction(el));
+      }
+    });
+  });
+</script>
+
 </body>
 </html>
