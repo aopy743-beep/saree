@@ -1,18 +1,25 @@
 {
+  "id": "com.taxisaree.captain",
   "name": "تكسي سريع - الكابتن",
   "short_name": "تكسي سريع",
   "description": "تطبيق الكابتن لاستقبال وإدارة رحلات تكسي سريع",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#000000",
+  "background_color": "#111827",
+  "theme_color": "#111827",
   "orientation": "portrait",
   "icons": [
     {
-      "src": "https://flaticon.com",
+      "src": "icon.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
