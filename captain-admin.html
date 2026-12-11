@@ -103,7 +103,7 @@ function login(){
   <label for="pw">كلمة المرور</label><input id="pw" type="password" dir="ltr" autocomplete="current-password">
   <div class="warn" id="le" hidden></div><div class="row"><button class="btn k" id="go" style="width:100%">دخول</button></div></div>`;
   const go=()=>{$('#go').disabled=true;auth.signInWithEmailAndPassword($('#em').value.trim(),$('#pw').value)
-    .catch(()=>{$('#le').hidden=false;$('#le').textContent='البريد أو كلمة المرور غير صحيحة';$('#go').disabled=false})};
+    .catch(e=>{const c=(e&&e.code)||'';const M={'auth/invalid-credential':'البريد أو كلمة المرور غير صحيحة','auth/wrong-password':'كلمة المرور غير صحيحة','auth/user-not-found':'الحساب غير موجود','auth/operation-not-allowed':'تسجيل الدخول بالبريد غير مفعّل في Firebase','auth/unauthorized-domain':'النطاق غير مصرّح به في Firebase (Authorized domains)','auth/network-request-failed':'مشكلة في الاتصال بالإنترنت','auth/too-many-requests':'محاولات كثيرة، انتظر قليلاً ثم أعد المحاولة','auth/user-disabled':'الحساب معطّل','auth/invalid-api-key':'مفتاح API غير صالح','auth/api-key-not-valid.-please-pass-a-valid-api-key.':'مفتاح API غير صالح'};$('#le').hidden=false;$('#le').textContent=(M[c]||'تعذر الدخول')+(c?' ['+c+']':'');$('#go').disabled=false})};
   $('#go').onclick=go;$('#pw').onkeydown=e=>{if(e.key==='Enter')go()};
 }
 /* صلاحية الأدمن تحددها قواعد Firestore (بريد الأدمن) */
