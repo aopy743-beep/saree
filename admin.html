@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>لوحة الأدمن · تكسي سريع</title>
+<meta name="robots" content="noindex">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#0F172A;--org:#FF7A1A;--org2:#FFEBDB;--mint:#10B981;--bg:#F4F6FA;--mut:#64748B;--line:#E2E8F0;--red:#E11D48}
+*{box-sizing:border-box}
+body{margin:0;font-family:"IBM Plex Sans Arabic",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+button{font:inherit;border:0;cursor:pointer;background:none;color:inherit}
+input,textarea{width:100%;padding:11px;border:1.5px solid var(--line);border-radius:12px;font:inherit;outline:0}
+input:focus,textarea:focus{border-color:var(--org)}
+header{background:var(--ink);color:#fff;padding:14px 18px;display:flex;align-items:center;gap:12px}
+header h1{font-size:18px;margin:0;flex:1}
+#who{font-size:13px;opacity:.7}
+nav{display:flex;gap:6px;padding:10px 18px;overflow-x:auto;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
+.tab{padding:8px 14px;border-radius:99px;font-weight:600;white-space:nowrap;background:#EEF2F7}
+.tab.on{background:var(--ink);color:#fff}
+.tab b{background:var(--org);color:#fff;border-radius:99px;padding:0 7px;font-size:12px;margin-right:6px}
+main{max-width:1040px;margin:auto;padding:16px}
+.flt{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.list{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(290px,1fr))}
+.it{background:#fff;border-radius:16px;padding:14px;text-align:right;width:100%;display:block;border:1.5px solid transparent}
+.it:hover{border-color:var(--line)}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:3px 0;align-items:center}
+.mut{color:var(--mut);font-size:13px}
+.big{font-size:20px;font-weight:700}
+.btn{background:var(--org);color:#fff;border-radius:12px;padding:11px 16px;font-weight:700}
+.btn.k{background:var(--ink)}.btn.r{background:#FFE4EA;color:var(--red)}.btn.l{background:#EEF2F7;color:var(--ink)}.btn.m{background:var(--mint)}
+.btn:disabled{opacity:.5}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.pill{font-size:12px;padding:3px 10px;border-radius:99px;font-weight:700;white-space:nowrap}
+.pill.pending{background:var(--org2);color:#C2570C}.pill.approved{background:#D1FAE5;color:#047857}.pill.rejected{background:#FFE4EA;color:var(--red)}
+.empty{background:#fff;border-radius:16px;padding:40px;text-align:center;color:var(--mut)}
+#dlg{position:fixed;inset:0;background:#0f172a99;display:none;align-items:center;justify-content:center;padding:14px;z-index:9}
+#dlg.show{display:flex}
+#db{background:#fff;border-radius:20px;padding:18px;max-width:660px;width:100%;max-height:92vh;overflow:auto}
+#db h2{margin:0 0 10px;font-size:20px}
+.sec{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.imgs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.imgs figure{margin:0}.imgs figcaption{font-size:12px;color:var(--mut);margin-bottom:4px}
+.imgs img,.rc{width:100%;border-radius:12px;background:#EEF2F7;aspect-ratio:4/3;object-fit:cover;cursor:zoom-in;display:block}
+.fx{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.fx label{display:inline-flex;gap:6px;align-items:center;background:#EEF2F7;padding:6px 10px;border-radius:10px;font-size:14px;cursor:pointer}
+.fx input{width:auto}
+.warn{background:#FFE4EA;color:var(--red);border-radius:12px;padding:8px 12px;font-size:14px;margin-top:8px}
+#zoom{position:fixed;inset:0;background:#000d;display:none;align-items:center;justify-content:center;z-index:10;cursor:zoom-out}
+#zoom.show{display:flex}#zoom img{max-width:96vw;max-height:94vh}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:12px;font-weight:600;opacity:0;transition:.2s;pointer-events:none;z-index:11}
+#toast.show{opacity:1}
+.card{max-width:380px;margin:12vh auto;background:#fff;border-radius:20px;padding:22px}
+.card label{display:block;font-weight:600;font-size:14px;margin:12px 0 6px}
+</style>
+</head>
+<body>
+<header id="hd" hidden><h1>لوحة الأدمن · تكسي سريع</h1><span id="who"></span><button class="btn l" id="out" style="padding:7px 12px">خروج</button></header>
+<nav id="nav" hidden></nav>
+<main id="main"></main>
+<div id="dlg"><div id="db"></div></div>
+<div id="zoom"><img alt=""></div>
+<div id="toast"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+/* نفس بيانات Firebase الموجودة في index.html */
+const firebaseConfig={
+  apiKey:"YOUR_API_KEY",
+  authDomain:"YOUR_PROJECT.firebaseapp.com",
+  databaseURL:"https://YOUR_PROJECT-default-rtdb.firebaseio.com",
+  projectId:"YOUR_PROJECT",
+  storageBucket:"YOUR_PROJECT.appspot.com",
+  messagingSenderId:"YOUR_SENDER_ID",
+  appId:"YOUR_APP_ID"
+};
+
+const $=s=>document.querySelector(s);
+const fmt=n=>Number(n||0).toLocaleString('en-US');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const when=t=>t?new Date(t).toLocaleString('ar-IQ'):'';
+let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2500)};
+const FLD={name:'الاسم الرباعي',age:'العمر',gov:'المحافظة',idF:'الهوية · الأمامي',idB:'الهوية · الخلفي',res:'بطاقة السكن',make:'نوع السيارة',year:'الموديل',car:'صورة السيارة',plate:'رقم السيارة',phone:'رقم الهاتف'};
+const IMGK=['idF','idB','res','car'];
+const STA={pending:'قيد المراجعة',approved:'مقبول',rejected:'مُعاد للتعديل'},STT={pending:'قيد المراجعة',approved:'تم الشحن',rejected:'مرفوض'};
+let db,auth,me,tab='apps',flt='pending',APPS={},TOPS={},CAPS={};
+const TS=()=>firebase.database.ServerValue.TIMESTAMP;
+const dlg=h=>{$('#db').innerHTML=h;$('#dlg').classList.add('show')};
+const close=()=>$('#dlg').classList.remove('show');
+$('#dlg').onclick=e=>{if(e.target.id==='dlg')close()};
+$('#zoom').onclick=()=>$('#zoom').classList.remove('show');
+const zoom=src=>{$('#zoom img').src=src;$('#zoom').classList.add('show')};
+
+if(firebaseConfig.apiKey==='YOUR_API_KEY'||!window.firebase){
+  $('#main').innerHTML='<div class="card"><h2>أكمل الإعداد</h2><p class="mut">ضع بيانات مشروع Firebase في firebaseConfig داخل admin.html (نفس بيانات index.html)، ثم افتح الصفحة من جديد.</p></div>';
+}else{
+  firebase.initializeApp(firebaseConfig);db=firebase.database();auth=firebase.auth();
+  auth.onAuthStateChanged(u=>u?checkAdmin(u):login());
+}
+
+function login(){
+  $('#hd').hidden=$('#nav').hidden=true;
+  $('#main').innerHTML=`<div class="card"><h2 style="margin-top:0">دخول الأدمن</h2>
+  <label for="em">البريد الإلكتروني</label><input id="em" type="email" dir="ltr" autocomplete="username">
+  <label for="pw">كلمة المرور</label><input id="pw" type="password" dir="ltr" autocomplete="current-password">
+  <div class="warn" id="le" hidden></div><div class="row"><button class="btn k" id="go" style="width:100%">دخول</button></div></div>`;
+  const go=()=>{$('#go').disabled=true;auth.signInWithEmailAndPassword($('#em').value.trim(),$('#pw').value)
+    .catch(()=>{$('#le').hidden=false;$('#le').textContent='البريد أو كلمة المرور غير صحيحة';$('#go').disabled=false})};
+  $('#go').onclick=go;$('#pw').onkeydown=e=>{if(e.key==='Enter')go()};
+}
+function checkAdmin(u){
+  me=u;db.ref('admins/'+u.uid).once('value').then(s=>{
+    if(s.val()!==true){
+      $('#main').innerHTML=`<div class="card"><h2 style="margin-top:0">الحساب ليس أدمن</h2><p class="mut">من Firebase Console ← Realtime Database أضف تحت admins هذا المعرّف بقيمة true:</p><p dir="ltr" style="font-weight:700;word-break:break-all">${esc(u.uid)}</p><button class="btn l" onclick="auth.signOut()">خروج</button></div>`;return}
+    $('#hd').hidden=$('#nav').hidden=false;$('#who').textContent=u.email;$('#out').onclick=()=>auth.signOut();
+    db.ref('captainApps').on('value',s=>{APPS=s.val()||{};render()});
+    db.ref('topups').on('value',s=>{TOPS=s.val()||{};render()});
+    db.ref('captains').on('value',s=>{CAPS=s.val()||{};render()});
+  });
+}
+
+/* العرض */
+function render(){
+  const pa=Object.values(APPS).filter(a=>a.status==='pending').length,pt=Object.values(TOPS).filter(t=>t.status==='pending').length;
+  $('#nav').innerHTML=[['apps','طلبات التسجيل',pa],['tops','طلبات الشحن',pt],['caps','الكباتن',0]]
+    .map(([k,l,n])=>`<button class="tab ${tab===k?'on':''}" data-t="${k}">${l}${n?`<b>${n}</b>`:''}</button>`).join('');
+  $('#main').innerHTML=tab==='apps'?apps():tab==='tops'?tops():caps();
+}
+const filters=L=>`<div class="flt">${['pending','approved','rejected'].map(k=>`<button class="tab ${flt===k?'on':''}" data-f="${k}">${L[k]}</button>`).join('')}</div>`;
+const rows=(obj,f)=>Object.entries(obj).map(([id,v])=>Object.assign({id},v)).filter(f);
+const listOr=(a,m)=>a.length?`<div class="list">${a.join('')}</div>`:`<div class="empty">${m}</div>`;
+
+function apps(){
+  const a=rows(APPS,x=>x.status===flt).sort((x,y)=>(y.submittedAt||0)-(x.submittedAt||0));
+  return filters(STA)+listOr(a.map(x=>`<button class="it" data-app="${esc(x.id)}">
+    <div class="kv"><b>${esc(x.name)}</b><span class="pill ${x.status}">${STA[x.status]}</span></div>
+    <div class="mut" dir="ltr" style="text-align:right">${esc(x.phone)}</div>
+    <div class="mut">${esc(x.gov)} · ${esc(x.make)} ${esc(x.year)} · ${esc(x.plate)}</div>
+    <div class="mut">${when(x.submittedAt)}</div></button>`),'لا توجد طلبات هنا');
+}
+function tops(){
+  const a=rows(TOPS,x=>x.status===flt).sort((x,y)=>(y.createdAt||0)-(x.createdAt||0));
+  return filters(STT)+listOr(a.map(x=>`<button class="it" data-top="${esc(x.id)}">
+    <div class="kv"><b>${x.p?'كارت '+fmt(x.p)+' د.ع':esc(x.mn)}</b><span class="pill ${x.status}">${STT[x.status]}</span></div>
+    <div class="kv"><span>${esc(x.name)}</span><b style="color:var(--mint)">+${fmt(x.v)}</b></div>
+    <div class="mut">${x.p?esc(x.mn)+' · رقم العملية <span dir="ltr">'+esc(x.txn)+'</span>':'طلب إضافة رصيد تلقائي'}</div>
+    <div class="mut">${when(x.createdAt)}</div></button>`),'لا توجد طلبات هنا');
+}
+function caps(){
+  const a=rows(APPS,x=>x.status==='approved').sort((x,y)=>(CAPS[y.id]?.status==='online')-(CAPS[x.id]?.status==='online'));
+  return listOr(a.map(x=>{const c=CAPS[x.id]||{};return `<button class="it" data-cap="${esc(x.id)}">
+    <div class="kv"><b>${esc(x.name)}</b><span class="pill ${c.status==='online'?'approved':'pending'}">${c.status==='online'?'متصل':'غير متصل'}</span></div>
+    <div class="mut" dir="ltr" style="text-align:right">${esc(x.phone)}</div>
+    <div class="kv"><span class="mut">الرصيد</span><b style="color:${(c.balance||0)<0?'var(--red)':'var(--mint)'}">${fmt(c.balance)} د.ع</b></div></button>`}),'لا يوجد كباتن مقبولون بعد');
+}
+
+/* التنقل */
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-t],[data-f],[data-app],[data-top],[data-cap]');if(!b)return;
+  if(b.dataset.t){tab=b.dataset.t;flt='pending';render()}
+  else if(b.dataset.f){flt=b.dataset.f;render()}
+  else if(b.dataset.app)openApp(b.dataset.app);
+  else if(b.dataset.top)openTop(b.dataset.top);
+  else openCap(b.dataset.cap);
+});
+
+/* طلب تسجيل */
+function openApp(id){
+  const a=APPS[id];
+  dlg(`<div class="kv"><h2>${esc(a.name)}</h2><span class="pill ${a.status}">${STA[a.status]}</span></div>
+  ${['age','gov','phone','make','year','plate'].map(k=>`<div class="kv"><span class="mut">${FLD[k]}</span><b ${k==='phone'?'dir="ltr"':''}>${esc(a[k])}</b></div>`).join('')}
+  <div class="kv"><span class="mut">تاريخ الطلب</span><span>${when(a.submittedAt)}</span></div>
+  ${a.note?`<div class="warn">آخر ملاحظة: ${esc(a.note)}</div>`:''}
+  <div class="sec"><b>الوثائق</b><div class="imgs" id="docs"><div class="mut">جارٍ تحميل الصور…</div></div></div>
+  ${a.status!=='approved'?`<div class="row"><button class="btn m" id="ok">قبول الكابتن</button><button class="btn l" id="x">إغلاق</button></div>`:''}
+  <div class="sec"><b>${a.status==='approved'?'إيقاف وإعادة الطلب للتعديل':'إعادة الطلب للتعديل'}</b>
+  <div class="mut">حدد الحقول التي يجب على الكابتن تصحيحها، واكتب السبب.</div>
+  <div class="fx">${Object.entries(FLD).map(([k,l])=>`<label><input type="checkbox" value="${k}">${l}</label>`).join('')}</div>
+  <textarea id="nt" rows="2" placeholder="مثال: صورة الهوية غير واضحة، يرجى تصويرها بإضاءة جيدة"></textarea>
+  <div class="warn" id="er" hidden></div><div class="row"><button class="btn r" id="rj">إعادة للتعديل</button></div></div>`);
+  db.ref('captainDocs/'+id).once('value').then(s=>{const d=s.val()||{};
+    $('#docs').innerHTML=IMGK.map(k=>`<figure><figcaption>${FLD[k]}</figcaption>${d[k]?`<img src="${d[k]}" alt="${FLD[k]}">`:'<div class="mut">لا توجد صورة</div>'}</figure>`).join('');
+    $('#docs').querySelectorAll('img').forEach(i=>i.onclick=()=>zoom(i.src))});
+  if($('#x'))$('#x').onclick=close;
+  if($('#ok'))$('#ok').onclick=()=>{$('#ok').disabled=true;
+    db.ref('captainApps/'+id).update({status:'approved',note:'',fix:null,reviewedAt:TS(),reviewedBy:me.email})
+      .then(()=>db.ref('captains/'+id+'/balance').transaction(b=>b==null?0:b))
+      .then(()=>{close();toast('تم قبول الكابتن')}).catch(()=>{$('#ok').disabled=false;toast('تعذر الحفظ')})};
+  $('#rj').onclick=()=>{
+    const fix=[...$('#db').querySelectorAll('.fx input:checked')].map(i=>i.value),note=$('#nt').value.trim();
+    if(!fix.length&&!note){$('#er').hidden=false;$('#er').textContent='حدد حقلاً واحداً على الأقل أو اكتب السبب';return}
+    db.ref('captainApps/'+id).update({status:'rejected',note,fix:fix.length?fix:null,reviewedAt:TS(),reviewedBy:me.email})
+      .then(()=>{close();toast('أُعيد الطلب للكابتن')}).catch(()=>toast('تعذر الحفظ'))};
+}
+
+/* طلب شحن */
+function openTop(id){
+  const t=TOPS[id],bal=CAPS[t.captainId]?.balance;
+  const dup=t.p&&Object.entries(TOPS).some(([k,x])=>k!==id&&x.txn===t.txn&&x.status!=='rejected');
+  dlg(`<div class="kv"><h2>${t.p?'كارت '+fmt(t.p)+' د.ع':esc(t.mn)}</h2><span class="pill ${t.status}">${STT[t.status]}</span></div>
+  <div class="kv"><span class="mut">الكابتن</span><b>${esc(t.name)}</b></div>
+  <div class="kv"><span class="mut">الهاتف</span><b dir="ltr">${esc(t.phone)}</b></div>
+  <div class="kv"><span class="mut">الرصيد الحالي</span><b>${fmt(bal)} د.ع</b></div>
+  <div class="kv"><span class="mut">يُضاف عند الموافقة</span><b class="big" style="color:var(--mint)">+${fmt(t.v)}</b></div>
+  ${t.p?`<div class="kv"><span class="mut">المبلغ المدفوع</span><b>${fmt(t.p)} د.ع · ${esc(t.mn)}</b></div>
+  <div class="kv"><span class="mut">رقم العملية</span><b dir="ltr">${esc(t.txn)}</b></div>
+  ${dup?'<div class="warn">رقم العملية هذا موجود في طلب آخر، تأكد قبل الموافقة.</div>':''}
+  <div class="sec"><b>وصل التحويل</b><div id="rcp" style="margin-top:8px" class="mut">جارٍ التحميل…</div></div>`
+  :`<div class="mut" style="margin-top:6px">طلب أنشأه التطبيق: ${esc(t.txn)}</div>`}
+  <div class="kv"><span class="mut">التاريخ</span><span>${when(t.createdAt)}</span></div>
+  ${t.note?`<div class="warn">${esc(t.note)}</div>`:''}
+  ${t.status==='pending'?`<div class="row"><button class="btn m" id="ok">تأكيد استلام المبلغ وشحن الرصيد</button></div>
+  <div class="sec"><textarea id="nt" rows="2" placeholder="سبب الرفض (يظهر للكابتن)"></textarea><div class="row"><button class="btn r" id="rj">رفض الطلب</button><button class="btn l" id="x">إغلاق</button></div></div>`
+  :`<div class="row"><button class="btn l" id="x">إغلاق</button></div>`}`);
+  $('#x').onclick=close;
+  if(t.p)db.ref('topupReceipts/'+id).once('value').then(s=>{const u=s.val();
+    $('#rcp').innerHTML=u?`<img class="rc" src="${u}" alt="وصل التحويل">`:'لم يُرفق وصل';if(u)$('#rcp img').onclick=()=>zoom(u)});
+  if(t.status!=='pending')return;
+  $('#ok').onclick=()=>{$('#ok').disabled=true;
+    /* الحالة تتغير أولاً بـ transaction، فلا يُشحن الطلب مرتين حتى لو ضغط أدمنان معاً */
+    db.ref('topups/'+id).transaction(x=>{if(!x||x.status!=='pending')return;x.status='approved';x.reviewedAt=Date.now();x.reviewedBy=me.email;return x})
+      .then(r=>{if(!r.committed){toast('عولج هذا الطلب مسبقاً');return close()}
+        return db.ref('captains/'+t.captainId+'/balance').transaction(b=>(b||0)+(+t.v))
+          .then(()=>logBal(t.captainId,+t.v,t.p?'شحن كارت '+fmt(t.p):t.mn)).then(()=>{close();toast('تم شحن رصيد الكابتن')})})
+      .catch(()=>{$('#ok').disabled=false;toast('تعذر الحفظ')})};
+  $('#rj').onclick=()=>{const note=$('#nt').value.trim()||'لم يتم استلام المبلغ';
+    db.ref('topups/'+id).update({status:'rejected',note,reviewedAt:TS(),reviewedBy:me.email}).then(()=>{close();toast('تم رفض الطلب')})};
+}
+
+/* كابتن: تعديل الرصيد يدوياً */
+function openCap(id){
+  const a=APPS[id],c=CAPS[id]||{};
+  dlg(`<h2>${esc(a.name)}</h2>
+  <div class="kv"><span class="mut">الهاتف</span><b dir="ltr">${esc(a.phone)}</b></div>
+  <div class="kv"><span class="mut">السيارة</span><b>${esc(a.make)} ${esc(a.year)} · ${esc(a.plate)}</b></div>
+  <div class="kv"><span class="mut">آخر ظهور</span><span>${when(c.lastUpdated)}</span></div>
+  <div class="kv"><span class="mut">الرصيد</span><b class="big">${fmt(c.balance)} د.ع</b></div>
+  <div class="sec"><b>تعديل الرصيد يدوياً</b><div class="mut">اكتب المبلغ بالسالب للخصم، مثال: -5000</div>
+  <div class="row"><input id="am" type="number" inputmode="numeric" dir="ltr" placeholder="المبلغ" style="flex:1"><input id="rs" placeholder="السبب" style="flex:2"></div>
+  <div class="row"><button class="btn k" id="ad">تطبيق</button><button class="btn l" id="x">إغلاق</button></div></div>`);
+  $('#x').onclick=close;
+  $('#ad').onclick=()=>{const v=Math.round(+$('#am').value),r=$('#rs').value.trim();
+    if(!v)return toast('اكتب المبلغ');if(!r)return toast('اكتب سبب التعديل');
+    db.ref('captains/'+id+'/balance').transaction(b=>(b||0)+v).then(()=>logBal(id,v,r)).then(()=>{close();toast('تم تعديل الرصيد')}).catch(()=>toast('تعذر الحفظ'))};
+}
+const logBal=(cid,amount,reason)=>db.ref('balanceLog').push({captainId:cid,amount,reason,by:me.email,at:TS()});
+</script>
+</body>
+</html>
