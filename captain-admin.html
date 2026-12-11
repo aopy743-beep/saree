@@ -129,7 +129,8 @@ function render(){
   $('#nav').innerHTML=[['apps','طلبات التسجيل',pa],['tops','طلبات الشحن',pt],['caps','الكباتن',0]]
     .map(([k,l,n])=>`<button class="tab ${tab===k?'on':''}" data-t="${k}">${l}${n?`<b>${n}</b>`:''}</button>`).join('');
   const eb=Object.keys(ERR).length?`<div class="warn">تعذر قراءة: ${Object.entries(ERR).map(([k,v])=>k+' ['+v+']').join('، ')}. تأكد من نشر قواعد Firestore ومن بريد الأدمن فيها.</div>`:'';
-  $('#main').innerHTML=eb+(tab==='apps'?apps():tab==='tops'?tops():caps());
+  const dg=`<div class="mut" style="margin-top:14px;font-size:12px;text-align:center">تم تحميل: ${Object.keys(APPS).length} كابتن · ${Object.keys(TOPS).length} طلب شحن · v3</div>`;
+  $('#main').innerHTML=eb+(tab==='apps'?apps():tab==='tops'?tops():caps())+dg;
 }
 const filters=(L,src)=>`<div class="flt">${['pending','approved','rejected','all'].map(k=>{const n=k==='all'?Object.keys(src).length:Object.values(src).filter(x=>x.status===k).length;return `<button class="tab ${flt===k?'on':''}" data-f="${k}">${k==='all'?'الكل':L[k]} (${n})</button>`}).join('')}</div>`;
 const rows=(obj,f)=>Object.entries(obj).map(([id,v])=>Object.assign({id},v)).filter(f);
