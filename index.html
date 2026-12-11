@@ -85,6 +85,15 @@ input:focus,select:focus{border-color:var(--org)}
 .vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 .ph{display:flex;direction:ltr}.ph b{padding:13px;background:#EEF2F7;border:1.5px solid var(--line);border-right:0;border-radius:14px 0 0 14px}.ph input{border-radius:0 14px 14px 0;direction:ltr;text-align:left}
 .note{background:#FFF4E5;border-radius:16px;padding:12px 14px;margin-bottom:12px;line-height:1.6}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:6px}
+.kc{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:14px;border-radius:18px;background:var(--ink);color:#fff;text-align:right;border:2px solid transparent;overflow:hidden}
+.kc::after{content:"";position:absolute;width:96px;height:96px;border-radius:50%;background:#ffffff10;left:-34px;bottom:-44px}
+.kc small{opacity:.7;font-size:12px}.kc b{font-size:24px;line-height:1.2}.kc span{font-size:12px;opacity:.8}
+.kc em{font-style:normal;margin-top:10px;padding-top:8px;border-top:1px dashed #ffffff40;width:100%;font-weight:700;color:#FFB27A}
+.kc i{position:absolute;top:10px;left:10px;font-style:normal;font-size:11px;font-weight:700;background:var(--org);padding:3px 8px;border-radius:99px}
+.kc.sel{border-color:var(--org);box-shadow:0 0 0 4px #FF7A1A33}
+.acc{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--bg);border-radius:14px;padding:10px 12px;margin:8px 0;font-weight:700;font-size:17px}
+.pill{font-size:12px;padding:4px 10px;border-radius:99px;font-weight:700;white-space:nowrap}.pill.pending{background:var(--org2);color:#C2570C}.pill.approved{background:#D1FAE5;color:#047857}.pill.rejected{background:#FFE4EA;color:var(--red)}
 #toast{position:absolute;z-index:1100;top:80px;left:50%;transform:translate(-50%,-16px);background:var(--ink);color:#fff;padding:10px 18px;border-radius:14px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;max-width:88%;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 button:focus-visible{outline:3px solid var(--org);outline-offset:2px}
@@ -172,8 +181,16 @@ window.Fb=(function(){
     get ready(){return !!db},
     /* طلب التسجيل يُحفظ في captainApps/<id> ليراجعه الأدمن:
        الأدمن يغيّر status إلى approved أو rejected، ويكتب note وقائمة fix بأسماء الحقول المطلوب تعديلها */
-    submitApp(id,d){return db.ref('captainApps/'+id).set(Object.assign({},d,{status:'pending',note:'',fix:null,submittedAt:firebase.database.ServerValue.TIMESTAMP}))},
+    submitApp(id,d){const info=Object.assign({},d),docs={};['idF','idB','res','car'].forEach(k=>{docs[k]=info[k];delete info[k]});
+      return db.ref('captainDocs/'+id).set(docs).then(()=>db.ref('captainApps/'+id).set(Object.assign(info,{status:'pending',note:'',fix:null,submittedAt:firebase.database.ServerValue.TIMESTAMP})))},
+    /* الرصيد في captains/<id>/balance: الأدمن يزيده، والكابتن يستطيع فقط خصم العمولة */
+    watchBalance(id,cb){if(db)db.ref('captains/'+id+'/balance').on('value',s=>cb(s.val()))},
+    addBalance(id,delta){return db.ref('captains/'+id+'/balance').transaction(b=>(b||0)+delta)},
     watchApp(id,cb){if(db)db.ref('captainApps/'+id).on('value',s=>{const v=s.val();if(v)cb(v)})},
+    /* طلب شراء كارت: topups/<id> (status: pending ← approved أو rejected مع note)، والوصل في topupReceipts/<id> */
+    submitTopup(d,receipt){const r=db.ref('topups').push();return (receipt?db.ref('topupReceipts/'+r.key).set(receipt):Promise.resolve())
+      .then(()=>r.set(Object.assign({},d,{createdAt:firebase.database.ServerValue.TIMESTAMP}))).then(()=>r.key)},
+    watchTopups(id,cb){if(db)db.ref('topups').orderByChild('captainId').equalTo(id).on('value',s=>{const a=[];s.forEach(c=>{a.push(Object.assign({},c.val(),{id:c.key}))});cb(a)})},
     update(rideId,data){if(db&&rideId)db.ref('rides/'+rideId).update(data).catch(()=>{})}
   };
   return api;
@@ -186,7 +203,7 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const fmt=n=>Number(n).toLocaleString('en-US'),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const KEY='cap2_state',FEE=.12,GOVS=['بغداد','البصرة','نينوى','أربيل','النجف','كربلاء','السليمانية','الأنبار','ديالى','كركوك','بابل','ذي قار'];
 const AREAS=['المنصور','الكرادة','الجادرية','الأعظمية','زيونة','الكاظمية','اليرموك','الدورة','بغداد الجديدة','العلاوي'];
-const D={balance:57750,limit:-10000,online:false,onMs:0,trips:[],gov:null,dest:null,claimed:[],profile:{name:'',phone:''},reg:{status:'none',note:'',fix:[],d:{}},set:{cash:true,wallet:true,sound:true}};
+const D={balance:57750,limit:-10000,online:false,onMs:0,trips:[],gov:null,dest:null,claimed:[],profile:{name:'',phone:''},reg:{status:'none',note:'',fix:[],d:{}},topups:[],set:{cash:true,wallet:true,sound:true}};
 let S=D;try{S=Object.assign({},D,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 const capId=()=>'cap_'+String(S.profile.phone).replace(/\D/g,'');
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
@@ -214,9 +231,6 @@ let lock=false;
 const now=Date.now(),DAY=864e5;
 const net=t=>t.fare-t.fee;
 const today=()=>S.trips.filter(t=>now-t.ts<DAY||new Date(t.ts).toDateString()===new Date().toDateString());
-function topup(){let a=25000;modal(`<h2>زيادة الحساب</h2><div class="mut">اختر المبلغ</div><div class="chips">${[10000,25000,50000,100000].map(v=>`<button class="chip ${v==a?'sel':''}" data-v="${v}">${fmt(v)}</button>`).join('')}</div><input id="tu" type="number" inputmode="numeric" placeholder="مبلغ آخر"><div class="row" style="margin-top:12px"><button class="btn" id="tg">تأكيد</button></div>`,b=>{
- b.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{a=+c.dataset.v;b.querySelectorAll('.chip').forEach(x=>x.classList.toggle('sel',x===c));$('#tu').value=''});
- $('#tg').onclick=()=>{const v=+$('#tu').value||a;if(v<1000)return toast('الحد الأدنى 1,000 د.ع');S.balance+=v;save();draw();closeM();toast('تمت إضافة '+fmt(v)+' د.ع');if(curP)go(curP)}})}
 $('#inc').onclick=()=>go('earn');$('#avBtn').onclick=()=>go('more');
 
 /* الطلبات */
@@ -240,7 +254,7 @@ function dismiss(k){clearInterval(ct);lock=false;if(!k)req=null;closeM();if(k)re
 function start(r){active={r,step:0};draw();map.fitBounds([r.pickLL,r.dropLL],{padding:[60,60]});toast('تم قبول الطلب')}
 const STEPS=['وصلت إلى الزبون','بدء الرحلة','إنهاء الرحلة'],LBL=['بالطريق إلى الزبون','بانتظار الزبون','الرحلة جارية'];
 function finish(){const r=active.r,fee=Math.round(r.fare*FEE);Fb.update(r.rideId,{status:'completed',completedAt:Date.now()});
- S.balance+=r.pay==='نقداً'?-fee:r.fare-fee;S.trips.push({from:r.from,to:r.to,fare:r.fare,fee,pay:r.pay,ts:Date.now()});save();active=null;draw();
+ if(!Fb.ready)S.balance+=r.pay==='نقداً'?-fee:r.fare-fee;else if(r.pay==='نقداً')Fb.addBalance(capId(),-fee);else reqCredit(r.fare-fee,'أرباح رحلة بالمحفظة','ride-'+(r.rideId||Date.now()));S.trips.push({from:r.from,to:r.to,fare:r.fare,fee,pay:r.pay,ts:Date.now()});save();active=null;draw();
  lock=true;modal(`<h2 style="text-align:center">اكتملت الرحلة ✓</h2><div class="box"><div class="kv"><span>الأجرة</span><b>${fmt(r.fare)}</b></div><div class="kv"><span>عمولة التطبيق (12%)</span><b>-${fmt(fee)}</b></div><div class="kv"><span>صافي ربحك</span><b style="color:var(--mint)">${fmt(r.fare-fee)}</b></div></div>${r.pay==='نقداً'?'<div class="mut" style="text-align:center;margin-bottom:10px">استلم الأجرة نقداً من الزبون</div>':''}<button class="btn" id="ok">تم</button>`,()=>{$('#ok').onclick=()=>{lock=false;closeM()}})}
 
 /* الرئيسية */
@@ -260,7 +274,7 @@ function draw(){
 }
 function toggle(){
  if(S.reg.status!=='approved'){regView();return toast('أكمل التسجيل أولاً لاستقبال الرحلات')}
- if(!S.online&&S.balance<=S.limit)return toast('رصيدك تحت الحد، زد رصيدك أولاً');
+ if(!S.online&&S.balance<=S.limit){go('shop');return toast('رصيدك تحت الحد، اشترِ كارت شحن أولاً')};
  S.online=!S.online;if(S.online)S.since=Date.now();else{S.onMs+=Date.now()-S.since;S.since=null}save();
  Fb.setOnline(S.online,capId());clearInterval(spawnT);if(S.online)spawnT=setInterval(spawn,10000);else{req=null}
  draw();toast(S.online?'أنت متصل الآن':'أنت غير متصل')}
@@ -270,14 +284,14 @@ let curP='home';
 function go(p){
  curP=p;$$('.nb').forEach(b=>b.classList.toggle('act',b.dataset.p===p));pick=pick&&p==='home';
  const pg=$('#page');if(p==='home'){pg.classList.remove('show');return}
- pg.classList.add('show');pg.scrollTop=0;pg.innerHTML=({trips,earn,bonus,more}[p])();bind(p)}
+ pg.classList.add('show');pg.scrollTop=0;pg.innerHTML=({trips,earn,bonus,more,shop}[p])();bind(p)}
 $$('.nb').forEach(b=>b.onclick=()=>go(b.dataset.p));
 function trips(){return '<h2>رحلاتي</h2>'+(S.trips.length?S.trips.slice().reverse().map(t=>`<div class="box"><div class="kv"><b>${esc(t.from)} ← ${esc(t.to)}</b><b style="color:var(--mint)">${fmt(net(t))}</b></div><div class="mut">${new Date(t.ts).toLocaleString('ar-IQ')} · ${t.pay}</div></div>`).join('')+'<button class="btn r" id="clr">مسح السجل</button>':'<div class="box mut" style="text-align:center;padding:36px">لا توجد رحلات بعد. اضغط «ابدأ» في الرئيسية لاستقبال الطلبات.</div>')}
 function earn(){
  const days=[...Array(7)].map((_,i)=>{const d=new Date(Date.now()-(6-i)*DAY);return{l:d.toLocaleDateString('ar-IQ',{weekday:'short'}),v:S.trips.filter(t=>new Date(t.ts).toDateString()===d.toDateString()).reduce((a,t)=>a+net(t),0)}});
  const mx=Math.max(1,...days.map(d=>d.v)),wk=days.reduce((a,d)=>a+d.v,0),fees=S.trips.reduce((a,t)=>a+t.fee,0);
  return `<h2>الأرباح</h2><div class="box"><div class="mut">آخر 7 أيام</div><div class="fare">${fmt(wk)} <small style="font-size:15px">د.ع</small></div><div class="chart">${days.map(d=>`<div><i style="height:${d.v/mx*100}px"></i>${d.l}</div>`).join('')}</div></div>
- <div class="box"><div class="kv"><span>رصيد الحساب</span><b style="color:var(--mint)">${fmt(S.balance)} د.ع</b></div><div class="bar"><i style="width:${Math.max(2,Math.min(100,(S.balance-S.limit)/160000*100))}%"></i></div><div class="kv mut"><span>الحد المتاح</span><span>${fmt(S.limit)}-</span></div><div class="kv"><span>إجمالي العمولة</span><b>${fmt(fees)}</b></div><button class="btn" id="tp">زيادة الحساب</button></div>`}
+ <div class="box"><div class="kv"><span>رصيد الحساب</span><b style="color:var(--mint)">${fmt(S.balance)} د.ع</b></div><div class="bar"><i style="width:${Math.max(2,Math.min(100,(S.balance-S.limit)/160000*100))}%"></i></div><div class="kv mut"><span>الحد المتاح</span><span>${fmt(S.limit)}-</span></div><div class="kv"><span>إجمالي العمولة</span><b>${fmt(fees)}</b></div><button class="btn" id="tp">شراء كارت شحن</button></div>`}
 const GOALS=[{id:'a',n:5,b:5000,t:'أكمل 5 رحلات اليوم'},{id:'b',n:10,b:15000,t:'أكمل 10 رحلات اليوم'},{id:'c',n:20,b:40000,t:'أكمل 20 رحلة اليوم'}];
 function bonus(){const n=today().length,dk=new Date().toDateString();return '<h2>الحوافز</h2>'+GOALS.map(g=>{const ok=n>=g.n,cl=S.claimed.includes(g.id+dk);return `<div class="box"><div class="kv"><b>${g.t}</b><b style="color:var(--org)">+${fmt(g.b)}</b></div><div class="bar"><i style="width:${Math.min(100,n/g.n*100)}%"></i></div><div class="kv mut"><span>${Math.min(n,g.n)} / ${g.n}</span>${ok?`<button class="chip ${cl?'':'sel'}" data-c="${g.id}" ${cl?'disabled':''}>${cl?'تم الاستلام':'استلام'}</button>`:'<span>قيد التقدم</span>'}</div></div>`}).join('')}
 function more(){const tg=(k,l)=>`<div class="tg"><span>${l}</span><button class="sw ${S.set[k]?'on':''}" data-k="${k}" aria-label="${l}"></button></div>`;
@@ -286,8 +300,9 @@ function more(){const tg=(k,l)=>`<div class="tg"><span>${l}</span><button class=
  <div class="box"><button class="mi" id="mSup"><span>🎧 الدعم والمساعدة</span><span>‹</span></button><button class="mi dis"><span>⚙️ اعدادات الحساب</span><span>‹</span></button><button class="mi" id="mExit" style="border:0"><span>🏠 العودة إلى الرئيسية</span><span>‹</span></button></div><div class="mut" style="text-align:center">سريع كابتن · إصدار 4.0.0</div>`}
 function bind(p){const q=s=>$('#page '+s);
  if(p==='trips'&&q('#clr'))q('#clr').onclick=()=>{S.trips=[];save();draw();go('trips');toast('تم مسح السجل')};
- if(p==='earn')q('#tp').onclick=topup;
- if(p==='bonus')$$('#page [data-c]').forEach(x=>x.onclick=()=>{const g=GOALS.find(z=>z.id===x.dataset.c);S.claimed.push(g.id+new Date().toDateString());S.balance+=g.b;save();go('bonus');toast('أُضيف '+fmt(g.b)+' د.ع إلى رصيدك')});
+ if(p==='earn')q('#tp').onclick=()=>go('shop');
+  if(p==='shop')bindShop();
+ if(p==='bonus')$$('#page [data-c]').forEach(x=>x.onclick=()=>{const g=GOALS.find(z=>z.id===x.dataset.c);S.claimed.push(g.id+new Date().toDateString());if(Fb.ready)reqCredit(g.b,'حافز: '+g.t,'bonus-'+g.id+Date.now());else S.balance+=g.b;save();go('bonus');toast('أُضيف '+fmt(g.b)+' د.ع إلى رصيدك')});
  if(p==='more'){$$('#page .sw').forEach(s=>s.onclick=()=>{S.set[s.dataset.k]=!S.set[s.dataset.k];s.classList.toggle('on');save()});
   q('#mSup').onclick=support;q('#mExit').onclick=()=>{go('home');CaptainApp.onExit()}}}
 function support(){modal(`<h2>الدعم</h2><div class="row" style="flex-direction:column"><a class="btn k" style="text-align:center;text-decoration:none" href="tel:07700000000">📞 اتصال بالدعم</a><a class="btn" style="text-align:center;text-decoration:none;background:var(--mint)" target="_blank" rel="noopener" href="https://wa.me/9647700000000">💬 واتساب</a></div><div class="box" style="margin:14px 0 0;background:var(--bg)"><b>الإبلاغ عن مشكلة</b><textarea id="hp" rows="3" style="margin:8px 0" placeholder="اشرح المشكلة…"></textarea><button class="btn k" id="hs">إرسال</button></div>`,()=>{$('#hs').onclick=()=>{if(!$('#hp').value.trim())return toast('اكتب وصف المشكلة');closeM();toast('تم إرسال البلاغ')}})}
@@ -296,6 +311,64 @@ function support(){modal(`<h2>الدعم</h2><div class="row" style="flex-direct
 $('#chGov').onclick=()=>modal(`<h2>بين المحافظات</h2><div class="mut">اختر المحافظة التي تريد رحلات إليها</div><div class="chips">${GOVS.map(g=>`<button class="chip ${S.gov===g?'sel':''}" data-g="${g}">${g}</button>`).join('')}</div><button class="btn l" id="go0">إلغاء الاختيار</button>`,b=>{
  b.querySelectorAll('[data-g]').forEach(c=>c.onclick=()=>{S.gov=c.dataset.g;save();drawDest();closeM();toast('رحلات إلى '+S.gov)});$('#go0').onclick=()=>{S.gov=null;save();drawDest();closeM()}});
 $('#chSet').onclick=()=>go('more');
+
+/* شراء كارت الشحن */
+/* v: الرصيد الذي يُضاف، p: السعر الذي يدفعه الكابتن */
+const CARDS=[{v:10000,p:10000},{v:26000,p:25000},{v:53000,p:50000},{v:108000,p:100000}];
+/* حسابات المالك لاستلام المبالغ: ضع أرقامك الحقيقية */
+const PAY=[{k:'zain',n:'زين كاش',acc:'07XX XXX XXXX',who:'اسم صاحب الحساب'},{k:'qi',n:'كي كارد',acc:'XXXX XXXX XXXX XXXX',who:'اسم صاحب الحساب'},{k:'fast',n:'فاست باي',acc:'07XX XXX XXXX',who:'اسم صاحب الحساب'},{k:'asia',n:'آسيا حوالة',acc:'07XX XXX XXXX',who:'اسم صاحب الحساب'}];
+const TST={pending:'قيد المراجعة',approved:'تم الشحن',rejected:'مرفوض'};
+let SH={c:null,m:null,rc:null,tx:''};
+function shop(){const c=CARDS[SH.c],m=PAY.find(x=>x.k===SH.m);
+ return `<h2>شحن الرصيد</h2>
+ <div class="box"><div class="kv"><span>رصيدك الحالي</span><b style="color:${S.balance<0?'var(--red)':'var(--mint)'}">${fmt(S.balance)} د.ع</b></div><div class="mut">يُخصم من رصيدك 12% عمولة عن كل رحلة.</div></div>
+ <div class="fl">١. اختر فئة الكارت</div>
+ <div class="cards">${CARDS.map((x,i)=>`<button class="kc ${SH.c===i?'sel':''}" data-card="${i}">${x.v>x.p?`<i>+${fmt(x.v-x.p)} هدية</i>`:''}<small>كارت</small><b>${fmt(x.p/1000)} ألف</b><span>رصيد ${fmt(x.v)} د.ع</span><em>السعر ${fmt(x.p)} د.ع</em></button>`).join('')}</div>
+ <div class="fl">٢. طريقة الدفع</div>
+ <div class="chips" style="margin-top:0">${PAY.map(x=>`<button class="chip ${SH.m===x.k?'sel':''}" data-pm="${x.k}">${x.n}</button>`).join('')}</div>
+ ${c&&m?`<div class="fl">٣. حوّل المبلغ ثم أكّد الدفع</div><div class="box">
+  <div class="mut">حوّل إلى حساب ${m.n}</div><div class="fare">${fmt(c.p)} <small style="font-size:15px">د.ع</small></div>
+  <div class="acc"><span dir="ltr">${esc(m.acc)}</span><button class="chip" id="cp">نسخ</button></div><div class="mut">باسم: ${esc(m.who)}</div>
+  <label class="fl" for="tx">رقم العملية <em>*</em></label><input id="tx" dir="ltr" inputmode="numeric" placeholder="من رسالة التحويل"><div class="err" id="txE"></div>
+  <label class="fl" for="rcI">صورة وصل التحويل <em>*</em></label><button type="button" class="up" id="rcB"><img alt="" ${SH.rc?`src="${SH.rc}"`:''}><span>${SH.rc?'تغيير الصورة':'📷 أرفق لقطة شاشة للتحويل'}</span></button><input type="file" class="vh" id="rcI" accept="image/*" tabindex="-1"><div class="err" id="rcE"></div>
+  <button class="btn" id="pay" style="margin-top:14px">تأكيد الدفع وإرسال الطلب</button>
+  <div class="mut" style="text-align:center;margin-top:8px">يُضاف الرصيد بعد تأكيد الإدارة لاستلام المبلغ.</div></div>`
+ :`<div class="box mut" style="text-align:center">${c?'اختر طريقة الدفع لعرض رقم الحساب':'اختر فئة الكارت أولاً'}</div>`}
+ ${S.topups.length?'<div class="fl">طلبات الشحن</div>'+S.topups.slice().reverse().map(t=>`<div class="box"><div class="kv"><b>${t.p?`كارت ${fmt(t.p)} د.ع`:esc(t.mn)}</b><span class="pill ${t.status}">${TST[t.status]||t.status}</span></div><div class="mut">${t.mn} · رصيد ${fmt(t.v)} · رقم العملية <span dir="ltr">${esc(t.txn)}</span></div><div class="mut">${new Date(t.ts).toLocaleString('ar-IQ')}</div>${t.note?`<div class="mut" style="color:var(--red);margin-top:4px">${esc(t.note)}</div>`:''}</div>`).join(''):''}`}
+function rShop(){const y=$('#page').scrollTop;go('shop');$('#page').scrollTop=y}
+function bindShop(){const q=s=>$('#page '+s);
+ $$('#page [data-card]').forEach(b=>b.onclick=()=>{SH.c=+b.dataset.card;rShop()});
+ $$('#page [data-pm]').forEach(b=>b.onclick=()=>{SH.m=b.dataset.pm;rShop()});
+ if(!q('#pay'))return;const m=PAY.find(x=>x.k===SH.m),tx=q('#tx');
+ tx.value=SH.tx;tx.oninput=()=>{SH.tx=tx.value.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^0-9A-Za-z-]/g,'');if(tx.value!==SH.tx)tx.value=SH.tx};
+ q('#cp').onclick=()=>navigator.clipboard?navigator.clipboard.writeText(m.acc.replace(/\s/g,'')).then(()=>toast('تم نسخ رقم الحساب'),()=>toast('انسخ الرقم يدوياً')):toast('انسخ الرقم يدوياً');
+ const ri=q('#rcI'),sp=q('#rcB span');q('#rcB').onclick=()=>{ri.value='';ri.click()};
+ ri.onchange=()=>{const f=ri.files[0];if(!f)return;sp.textContent='جارٍ تجهيز الصورة…';
+  shrink(f).then(u=>{SH.rc=u;q('#rcB img').src=u;sp.textContent='تغيير الصورة';q('#rcE').textContent=''})
+  .catch(()=>{sp.textContent='📷 أرفق لقطة شاشة للتحويل';q('#rcE').textContent='تعذر قراءة الصورة، جرّب صورة أخرى'})};
+ q('#pay').onclick=()=>{
+  const e1=SH.tx.length<4?'اكتب رقم العملية كما هو في رسالة التحويل':S.topups.some(t=>t.txn===SH.tx&&t.status!=='rejected')?'رقم العملية هذا مستخدم في طلب سابق':'',e2=SH.rc?'':'أرفق صورة وصل التحويل';
+  q('#txE').textContent=e1;q('#rcE').textContent=e2;if(e1||e2)return;
+  const b=q('#pay'),c=CARDS[SH.c];b.disabled=true;b.textContent='جارٍ الإرسال…';
+  const t={p:c.p,v:c.v,m:m.k,mn:m.n,txn:SH.tx,status:'pending',note:'',ts:Date.now()};
+  const fin=id=>{S.topups.push(Object.assign({id,cr:false},t));save();SH={c:null,m:null,rc:null,tx:''};go('shop');watchShop();toast('تم إرسال طلبك، سيُضاف الرصيد بعد تأكيد الدفع')};
+  if(!Fb.ready){const id='demo'+Date.now();fin(id);setTimeout(()=>applyTopups([{id,status:'approved'}]),4000);return}
+  Fb.submitTopup(Object.assign({captainId:capId(),name:S.profile.name,phone:S.profile.phone},t),SH.rc).then(fin)
+   .catch(()=>{b.disabled=false;b.textContent='تأكيد الدفع وإرسال الطلب';toast('تعذر الإرسال، تحقق من الإنترنت')})}}
+/* يُضاف الرصيد مرة واحدة فقط لكل طلب وافقت عليه الإدارة */
+function applyTopups(list){let ch=false;
+ list.forEach(v=>{const t=S.topups.find(x=>x.id===v.id);if(!t)return;
+  if(v.status!==t.status||(v.note||'')!==t.note){t.status=v.status;t.note=v.note||'';ch=true}
+  if(t.status==='approved'&&!t.cr){t.cr=true;if(!Fb.ready)S.balance+=t.v;ch=true;beep();toast('تم شحن رصيدك بـ '+fmt(t.v)+' د.ع')}});
+ if(ch){save();draw();if(curP==='shop')rShop();else if(curP==='earn')go('earn')}}
+/* أرباح المحفظة والحوافز تُرسل للأدمن ليضيفها، لأن الكابتن لا يستطيع زيادة رصيده بنفسه */
+function reqCredit(v,label,ref){const t={p:0,v,m:'credit',mn:label,txn:ref,status:'pending',note:'',ts:Date.now()};
+ Fb.submitTopup(Object.assign({captainId:capId(),name:S.profile.name,phone:S.profile.phone},t),null).then(id=>{S.topups.push(Object.assign({id,cr:false},t));save();watchShop()}).catch(()=>{})}
+let wBal=false;
+function watchBal(){if(wBal||!Fb.ready||!S.profile.phone||S.reg.status!=='approved')return;wBal=true;
+ Fb.watchBalance(capId(),b=>{S.balance=b==null?0:+b;save();draw();if(curP==='shop')rShop();else if(curP==='earn')go('earn')})}
+let wShop=false;
+function watchShop(){if(wShop||!Fb.ready||!S.profile.phone)return;wShop=true;Fb.watchTopups(capId(),applyTopups)}
 
 /* تسجيل الكابتن */
 const IQ=['بغداد','البصرة','نينوى','أربيل','النجف','كربلاء','السليمانية','دهوك','الأنبار','ديالى','كركوك','صلاح الدين','بابل','واسط','ذي قار','ميسان','المثنى','القادسية','حلبجة'];
@@ -367,6 +440,7 @@ function watchReg(){if(watching||!Fb.ready||S.reg.status==='none')return;watchin
   R.status=v.status;R.note=v.note||'';R.fix=v.fix||[];
   if(R.status!=='approved'&&S.online)toggleOff();
   save();regView();draw();
+  if(R.status==='approved')watchBal();
   if(R.status==='approved')toast('تمت الموافقة على طلبك، يمكنك البدء الآن 🎉');else if(R.status==='rejected')toast('طلبك يحتاج إلى تعديل')})}
 function toggleOff(){S.online=false;S.onMs+=Date.now()-(S.since||Date.now());S.since=null;clearInterval(spawnT);Fb.setOnline(false,capId())}
 
@@ -377,7 +451,7 @@ const CaptainApp=window.CaptainApp={
  pushRequest(r){if(req||active)return false;r.id=++rid;r.pickLL=r.pickLL||pos;r.dropLL=r.dropLL||jit();req=r;showReq();return true}
 };
 if(S.reg.status!=='approved'&&S.online){S.online=false;S.since=null;save()}
-regView();watchReg();
+regView();watchReg();watchShop();watchBal();
 draw();locate(true);if(S.online){Fb.setOnline(true,capId());S.since=Date.now();spawnT=setInterval(spawn,10000)}
 })();
 </script>
