@@ -85,6 +85,7 @@ let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show
 const FLD={name:'الاسم الرباعي',age:'العمر',gov:'المحافظة',idF:'الهوية · الأمامي',idB:'الهوية · الخلفي',res:'بطاقة السكن',make:'نوع السيارة',year:'الموديل',car:'صورة السيارة',plate:'رقم السيارة',phone:'رقم الهاتف'};
 const IMGK=['idF','idB','res','car'];
 const STA={pending:'قيد المراجعة',approved:'مقبول',rejected:'مُعاد للتعديل / موقوف'},STT={pending:'قيد المراجعة',approved:'تم الشحن',rejected:'مرفوض'};
+let ERR={};
 let db,auth,FV,me,tab='apps',flt='pending',APPS={},TOPS={},CAPS={},RAW={};
 const dlg=h=>{$('#db').innerHTML=h;$('#dlg').classList.add('show')};
 const close=()=>$('#dlg').classList.remove('show');
@@ -113,36 +114,38 @@ function checkAdmin(u){
 }
 function start(){
   $('#hd').hidden=$('#nav').hidden=false;$('#who').textContent=me.email;$('#out').onclick=()=>auth.signOut();
-  db.collection('captains').onSnapshot(s=>{APPS={};RAW={};s.forEach(d=>{const v=d.data();RAW[d.id]=v;
+  const bad=n=>e=>{ERR[n]=(e&&e.code)||'error';render()};
+  db.collection('captains').onSnapshot(s=>{delete ERR.captains;APPS={};RAW={};s.forEach(d=>{const v=d.data();RAW[d.id]=v;
     APPS[d.id]=Object.assign({},v,{make:v.make||v.carType||v.car||'',plate:v.plate||v.plateNumber||'',
       status:v.status==='active'?'approved':v.status==='suspended'?'rejected':(v.status||'pending'),submittedAt:v.submittedAt||0});
-    CAPS[d.id]=Object.assign(CAPS[d.id]||{},{status:v.online?'online':'',lastUpdated:v.lastSeen})});render()});
-  db.collection('captain_wallets').onSnapshot(s=>{s.forEach(d=>{CAPS[d.id]=Object.assign(CAPS[d.id]||{},{balance:+d.data().balance||0})});render()});
-  db.collection('recharge_requests').orderBy('createdAt','desc').limit(300).onSnapshot(s=>{TOPS={};s.forEach(d=>{const v=d.data(),card=!/^(ride|bonus)-/.test(v.ref||'');
-    TOPS[d.id]={captainId:v.capId,name:v.name,phone:v.phone,p:card?v.amount:0,v:v.credit||v.amount,mn:v.method||'',txn:v.ref,status:v.status,note:v.note,createdAt:v.createdAt}});render()});
+    CAPS[d.id]=Object.assign(CAPS[d.id]||{},{status:v.online?'online':'',lastUpdated:v.lastSeen})});render()},bad('captains'));
+  db.collection('captain_wallets').onSnapshot(s=>{s.forEach(d=>{CAPS[d.id]=Object.assign(CAPS[d.id]||{},{balance:+d.data().balance||0})});render()},bad('captain_wallets'));
+  db.collection('recharge_requests').onSnapshot(s=>{delete ERR.recharge_requests;TOPS={};s.forEach(d=>{const v=d.data(),card=!/^(ride|bonus)-/.test(v.ref||'');
+    TOPS[d.id]={captainId:v.capId,name:v.name,phone:v.phone,p:card?v.amount:0,v:v.credit||v.amount,mn:v.method||'',txn:v.ref,status:['pending','approved','rejected'].includes(v.status)?v.status:'pending',note:v.note,createdAt:v.createdAt||0}});render()},bad('recharge_requests'));
 }
 /* العرض */
 function render(){
   const pa=Object.values(APPS).filter(a=>a.status==='pending').length,pt=Object.values(TOPS).filter(t=>t.status==='pending').length;
   $('#nav').innerHTML=[['apps','طلبات التسجيل',pa],['tops','طلبات الشحن',pt],['caps','الكباتن',0]]
     .map(([k,l,n])=>`<button class="tab ${tab===k?'on':''}" data-t="${k}">${l}${n?`<b>${n}</b>`:''}</button>`).join('');
-  $('#main').innerHTML=tab==='apps'?apps():tab==='tops'?tops():caps();
+  const eb=Object.keys(ERR).length?`<div class="warn">تعذر قراءة: ${Object.entries(ERR).map(([k,v])=>k+' ['+v+']').join('، ')}. تأكد من نشر قواعد Firestore ومن بريد الأدمن فيها.</div>`:'';
+  $('#main').innerHTML=eb+(tab==='apps'?apps():tab==='tops'?tops():caps());
 }
-const filters=L=>`<div class="flt">${['pending','approved','rejected'].map(k=>`<button class="tab ${flt===k?'on':''}" data-f="${k}">${L[k]}</button>`).join('')}</div>`;
+const filters=(L,src)=>`<div class="flt">${['pending','approved','rejected','all'].map(k=>{const n=k==='all'?Object.keys(src).length:Object.values(src).filter(x=>x.status===k).length;return `<button class="tab ${flt===k?'on':''}" data-f="${k}">${k==='all'?'الكل':L[k]} (${n})</button>`}).join('')}</div>`;
 const rows=(obj,f)=>Object.entries(obj).map(([id,v])=>Object.assign({id},v)).filter(f);
 const listOr=(a,m)=>a.length?`<div class="list">${a.join('')}</div>`:`<div class="empty">${m}</div>`;
 
 function apps(){
-  const a=rows(APPS,x=>x.status===flt).sort((x,y)=>(y.submittedAt||0)-(x.submittedAt||0));
-  return filters(STA)+listOr(a.map(x=>`<button class="it" data-app="${esc(x.id)}">
+  const a=rows(APPS,x=>flt==='all'||x.status===flt).sort((x,y)=>(y.submittedAt||0)-(x.submittedAt||0));
+  return filters(STA,APPS)+listOr(a.map(x=>`<button class="it" data-app="${esc(x.id)}">
     <div class="kv"><b>${esc(x.name)}</b><span class="pill ${x.status}">${STA[x.status]}</span></div>
     <div class="mut" dir="ltr" style="text-align:right">${esc(x.phone)}</div>
     <div class="mut">${esc(x.gov)} · ${esc(x.make)} ${esc(x.year)} · ${esc(x.plate)}</div>
     <div class="mut">${when(x.submittedAt)}</div></button>`),'لا توجد طلبات هنا');
 }
 function tops(){
-  const a=rows(TOPS,x=>x.status===flt).sort((x,y)=>(y.createdAt||0)-(x.createdAt||0));
-  return filters(STT)+listOr(a.map(x=>`<button class="it" data-top="${esc(x.id)}">
+  const a=rows(TOPS,x=>flt==='all'||x.status===flt).sort((x,y)=>(y.createdAt||0)-(x.createdAt||0));
+  return filters(STT,TOPS)+listOr(a.map(x=>`<button class="it" data-top="${esc(x.id)}">
     <div class="kv"><b>${x.p?'كارت '+fmt(x.p)+' د.ع':esc(x.mn)}</b><span class="pill ${x.status}">${STT[x.status]}</span></div>
     <div class="kv"><span>${esc(x.name)}</span><b style="color:var(--mint)">+${fmt(x.v)}</b></div>
     <div class="mut">${x.p?esc(x.mn)+' · رقم العملية <span dir="ltr">'+esc(x.txn)+'</span>':'طلب إضافة رصيد تلقائي'}</div>
