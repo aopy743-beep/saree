@@ -73,6 +73,18 @@ input,textarea{width:100%;padding:13px;border:1.5px solid var(--line);border-rad
 .tl p{margin:0 0 12px;position:relative;font-weight:600}.tl p::before{content:"";position:absolute;right:-22px;top:6px;width:12px;height:12px;border-radius:50%;background:var(--org)}
 .tl p:last-child::before{background:var(--ink);border-radius:3px}.tl small{display:block;color:var(--mut);font-weight:500}
 .steps{display:flex;gap:6px;margin:10px 0}.steps i{flex:1;height:5px;border-radius:9px;background:var(--line)}.steps i.d{background:var(--mint)}
+#reg{position:absolute;z-index:1050;inset:0;background:var(--bg);overflow-y:auto;padding:max(16px,env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom));display:none}
+#reg.show{display:block}
+.fl{display:block;font-weight:600;font-size:14px;margin:12px 2px 6px}.fl em{color:var(--red);font-style:normal}
+select{width:100%;padding:13px;border:1.5px solid var(--line);border-radius:14px;font:inherit;background:#fff;color:inherit;outline:0}
+input:focus,select:focus{border-color:var(--org)}
+.err{color:var(--red);font-size:12px;margin:5px 2px 0}.err:empty{display:none}
+.bad input,.bad select,.bad .up{border-color:var(--red)}
+.up{display:flex;align-items:center;gap:12px;border:1.5px dashed var(--line);border-radius:14px;padding:10px;background:#fff;cursor:pointer;font-weight:600}
+.up{width:100%;text-align:right}.up img{width:72px;height:52px;object-fit:cover;border-radius:10px;background:#EEF2F7;flex:none}.up img:not([src]){visibility:hidden}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+.ph{display:flex;direction:ltr}.ph b{padding:13px;background:#EEF2F7;border:1.5px solid var(--line);border-right:0;border-radius:14px 0 0 14px}.ph input{border-radius:0 14px 14px 0;direction:ltr;text-align:left}
+.note{background:#FFF4E5;border-radius:16px;padding:12px 14px;margin-bottom:12px;line-height:1.6}
 #toast{position:absolute;z-index:1100;top:80px;left:50%;transform:translate(-50%,-16px);background:var(--ink);color:#fff;padding:10px 18px;border-radius:14px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;max-width:88%;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 button:focus-visible{outline:3px solid var(--org);outline-offset:2px}
@@ -102,6 +114,7 @@ button:focus-visible{outline:3px solid var(--org);outline-offset:2px}
   <button class="nb" data-p="more"><span>☰</span><span>المزيد</span></button>
 </nav>
 <div id="modal"><div id="mb"></div></div>
+<div id="reg"></div>
 <div id="toast"></div>
 </div>
 
@@ -156,6 +169,11 @@ window.Fb=(function(){
         r.status='accepted';r.captainId=id;r.acceptedAt=Date.now();return r;
       }).then(res=>res.committed);
     },
+    get ready(){return !!db},
+    /* طلب التسجيل يُحفظ في captainApps/<id> ليراجعه الأدمن:
+       الأدمن يغيّر status إلى approved أو rejected، ويكتب note وقائمة fix بأسماء الحقول المطلوب تعديلها */
+    submitApp(id,d){return db.ref('captainApps/'+id).set(Object.assign({},d,{status:'pending',note:'',fix:null,submittedAt:firebase.database.ServerValue.TIMESTAMP}))},
+    watchApp(id,cb){if(db)db.ref('captainApps/'+id).on('value',s=>{const v=s.val();if(v)cb(v)})},
     update(rideId,data){if(db&&rideId)db.ref('rides/'+rideId).update(data).catch(()=>{})}
   };
   return api;
@@ -168,7 +186,7 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const fmt=n=>Number(n).toLocaleString('en-US'),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const KEY='cap2_state',FEE=.12,GOVS=['بغداد','البصرة','نينوى','أربيل','النجف','كربلاء','السليمانية','الأنبار','ديالى','كركوك','بابل','ذي قار'];
 const AREAS=['المنصور','الكرادة','الجادرية','الأعظمية','زيونة','الكاظمية','اليرموك','الدورة','بغداد الجديدة','العلاوي'];
-const D={balance:57750,limit:-10000,online:false,onMs:0,trips:[],gov:null,dest:null,claimed:[],profile:{name:'امير احسان علي',phone:'07764210063'},set:{cash:true,wallet:true,sound:true}};
+const D={balance:57750,limit:-10000,online:false,onMs:0,trips:[],gov:null,dest:null,claimed:[],profile:{name:'',phone:''},reg:{status:'none',note:'',fix:[],d:{}},set:{cash:true,wallet:true,sound:true}};
 let S=D;try{S=Object.assign({},D,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 const capId=()=>'cap_'+String(S.profile.phone).replace(/\D/g,'');
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
@@ -241,6 +259,7 @@ function draw(){
  $('#go').onclick=toggle;
 }
 function toggle(){
+ if(S.reg.status!=='approved'){regView();return toast('أكمل التسجيل أولاً لاستقبال الرحلات')}
  if(!S.online&&S.balance<=S.limit)return toast('رصيدك تحت الحد، زد رصيدك أولاً');
  S.online=!S.online;if(S.online)S.since=Date.now();else{S.onMs+=Date.now()-S.since;S.since=null}save();
  Fb.setOnline(S.online,capId());clearInterval(spawnT);if(S.online)spawnT=setInterval(spawn,10000);else{req=null}
@@ -278,12 +297,87 @@ $('#chGov').onclick=()=>modal(`<h2>بين المحافظات</h2><div class="mut
  b.querySelectorAll('[data-g]').forEach(c=>c.onclick=()=>{S.gov=c.dataset.g;save();drawDest();closeM();toast('رحلات إلى '+S.gov)});$('#go0').onclick=()=>{S.gov=null;save();drawDest();closeM()}});
 $('#chSet').onclick=()=>go('more');
 
+/* تسجيل الكابتن */
+const IQ=['بغداد','البصرة','نينوى','أربيل','النجف','كربلاء','السليمانية','دهوك','الأنبار','ديالى','كركوك','صلاح الدين','بابل','واسط','ذي قار','ميسان','المثنى','القادسية','حلبجة'];
+const IMG=['idF','idB','res','car'],F=['name','age','gov','idF','idB','res','make','year','car','plate','phone'];
+const AR=/^[\u0621-\u064A]{2,}( [\u0621-\u064A]{2,}){3,}$/;
+const V={
+ name:v=>AR.test(v)||'اكتب الاسم الرباعي بالحروف العربية (4 أسماء على الأقل)',
+ age:v=>!v?'اكتب عمرك':+v<18?'يجب أن يكون عمرك 18 سنة أو أكثر':+v>75?'العمر غير صحيح':true,
+ gov:v=>!v?'اختر محافظة السكن':v!=='بغداد'?'سيتوفر سريع كابتن قريباً في محافظتك. التسجيل متاح حالياً في بغداد فقط':true,
+ make:v=>v.length>=2||'اكتب نوع السيارة',
+ year:v=>!!v||'اختر موديل السيارة',
+ plate:v=>/^[\u0621-\u064A0-9 \-]{3,15}$/.test(v)&&/\d/.test(v)||'اكتب رقم السيارة كما هو في اللوحة',
+ phone:v=>v[0]==='0'?'اكتب الرقم بعد +964 بدون الصفر الأول':/^7[3-9]\d{8}$/.test(v)||'رقم عراقي غير صحيح: 10 أرقام بعد +964 تبدأ بـ 7'
+};
+IMG.forEach(k=>V[k]=v=>!!v||'ارفع الصورة');
+const rq=s=>$('#reg '+s);
+const getF=k=>IMG.includes(k)?S.reg.d[k]:k==='phone'?rq('#r_phone').value:rq('#r_'+k).value.trim().replace(/\s+/g,' ');
+const showF=(k,m)=>{const w=rq(`[data-f="${k}"]`);if(!w)return;w.classList.toggle('bad',m!==true);w.querySelector('.err').textContent=m===true?'':m};
+const raw=f=>new Promise((ok,no)=>{if(f.size>4e6)return no('big');const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(f)});
+const shrink=f=>new Promise((ok,no)=>{if(f.type&&!/^image\//.test(f.type))return no('type');const u=URL.createObjectURL(f),i=new Image();
+ i.onload=()=>{try{const k=Math.min(1,1200/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k|0;c.height=i.height*k|0;c.getContext('2d').drawImage(i,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.72))}catch(e){raw(f).then(ok,no)}URL.revokeObjectURL(u)};
+ i.onerror=()=>{URL.revokeObjectURL(u);raw(f).then(ok,no)};i.src=u});
+function regView(){
+ const R=S.reg,el=$('#reg'),d=R.d;el.classList.toggle('show',R.status!=='approved');
+ if(R.status==='approved')return;
+ if(R.status==='pending'){el.innerHTML=`<div class="box" style="text-align:center;padding:28px 18px;margin-top:18vh"><div style="font-size:44px">⏳</div><h2>طلبك قيد المراجعة</h2><p class="mut" style="font-size:15px;line-height:1.7">أرسلنا معلوماتك إلى الإدارة. ستتمكن من استقبال الرحلات فور الموافقة، وإذا احتاج الطلب تعديلاً سيظهر لك هنا.</p><p class="mut" dir="ltr">${esc(d.phone||'')}</p></div>`;return}
+ const fd=(k,l,c)=>`<div data-f="${k}"><label class="fl" for="r_${k}">${l} <em>*</em></label>${c}<div class="err"></div></div>`;
+ const v=k=>esc(d[k]||'');
+ const up=(k,l)=>fd(k,l,`<button type="button" class="up" data-up="${k}"><img alt="" ${d[k]?`src="${d[k]}"`:''}><span>${d[k]?'تغيير الصورة':'📷 التقط أو اختر صورة'}</span></button><input type="file" class="vh" id="r_${k}" accept="image/*" tabindex="-1">`);
+ const yrs=[];for(let y=new Date().getFullYear()+1;y>=2000;y--)yrs.push(y);
+ el.innerHTML=`<h2>التسجيل كابتن</h2><p class="mut" style="margin:-8px 2px 14px">أكمل معلوماتك لترسلها إلى الإدارة. لا يمكن استقبال الرحلات قبل الموافقة.</p>
+ ${R.status==='rejected'?`<div class="note"><b>طلبك يحتاج إلى تعديل</b><div>${esc(R.note||'راجع المعلومات المؤشرة بالأحمر ثم أعد الإرسال.')}</div></div>`:''}
+ <div class="box"><b>معلومات الكابتن</b>
+ ${fd('name','الاسم الرباعي',`<input id="r_name" value="${v('name')}" autocomplete="name" placeholder="مثال: علي حسن كاظم جواد">`)}
+ ${fd('age','العمر',`<input id="r_age" type="number" inputmode="numeric" min="18" max="75" value="${v('age')}">`)}
+ ${fd('gov','محافظة السكن',`<select id="r_gov"><option value="">اختر المحافظة</option>${IQ.map(g=>`<option ${d.gov===g?'selected':''}>${g}</option>`).join('')}</select>`)}</div>
+ <div class="box"><b>الوثائق</b>${up('idF','هوية الأحوال المدنية · الوجه الأمامي')}${up('idB','هوية الأحوال المدنية · الوجه الخلفي')}${up('res','بطاقة السكن')}</div>
+ <div class="box"><b>السيارة</b>
+ ${fd('make','نوع السيارة',`<input id="r_make" list="mk" value="${v('make')}" placeholder="مثال: كيا سيراتو"><datalist id="mk">${['تويوتا كورولا','تويوتا كامري','كيا سيراتو','كيا ريو','هيونداي النترا','هيونداي أكسنت','شيفروليه ماليبو','نيسان صني','سايبا','شانجان'].map(x=>`<option value="${x}">`).join('')}</datalist>`)}
+ ${fd('year','موديل السيارة',`<select id="r_year"><option value="">اختر سنة الصنع</option>${yrs.map(y=>`<option ${+d.year===y?'selected':''}>${y}</option>`).join('')}</select>`)}
+ ${up('car','صورة السيارة')}
+ ${fd('plate','رقم السيارة',`<input id="r_plate" value="${v('plate')}" placeholder="مثال: 12345 أ بغداد">`)}</div>
+ <div class="box">${fd('phone','رقم الهاتف',`<div class="ph"><b>+964</b><input id="r_phone" type="tel" inputmode="numeric" maxlength="10" value="${esc((d.phone||'').slice(4))}" placeholder="7XX XXX XXXX"></div>`)}</div>
+ <button class="btn" id="rs">${R.status==='rejected'?'إعادة إرسال الطلب':'إرسال الطلب'}</button>`;
+ F.forEach(k=>{const i=rq('#r_'+k);
+  if(IMG.includes(k)){const w=rq(`[data-f="${k}"]`),sp=w.querySelector('span');
+   w.querySelector('.up').onclick=()=>{i.value='';i.click()};
+   i.onchange=()=>{const f=i.files[0];if(!f)return;sp.textContent='جارٍ تجهيز الصورة…';
+    shrink(f).then(u=>{d[k]=u;save();w.querySelector('img').src=u;sp.textContent='تغيير الصورة';showF(k,true)})
+    .catch(e=>{sp.textContent=d[k]?'تغيير الصورة':'📷 التقط أو اختر صورة';showF(k,e==='big'?'الصورة كبيرة جداً، اختر صورة أصغر':'تعذر قراءة الصورة، جرّب صورة أخرى بصيغة JPG أو PNG')})}}
+  else i.onchange=()=>{d[k]=k==='phone'?'+964'+getF(k):getF(k);save();showF(k,V[k](getF(k)))}});
+ rq('#r_phone').oninput=e=>{let x=e.target.value.replace(/\D/g,'');if(x.startsWith('964'))x=x.slice(3);e.target.value=x.slice(0,10)};
+ rq('#rs').onclick=submitReg;
+ if(R.status==='rejected')(R.fix||[]).forEach(k=>showF(k,'طلبت الإدارة تعديل هذا الحقل'));
+}
+function submitReg(){
+ let bad=null;const d={};
+ F.forEach(k=>{const x=getF(k),m=V[k](x||'');showF(k,m);if(m!==true&&!bad)bad=k;d[k]=k==='phone'?'+964'+x:x});
+ if(bad){rq(`[data-f="${bad}"]`).scrollIntoView({behavior:'smooth',block:'center'});return toast('راجع الحقول المؤشرة بالأحمر')}
+ const b=rq('#rs');b.disabled=true;b.textContent='جارٍ الإرسال…';
+ S.reg.d=d;S.profile={name:d.name,phone:d.phone};
+ const done=()=>{S.reg.status='pending';S.reg.note='';S.reg.fix=[];save();regView();watchReg();toast('تم إرسال طلبك إلى الإدارة')};
+ if(!Fb.ready){done();setTimeout(()=>{S.reg.status='approved';save();regView();toast('وضع تجريبي: تمت الموافقة تلقائياً')},4000);return}
+ Fb.submitApp(capId(),d).then(done).catch(()=>{b.disabled=false;b.textContent='إرسال الطلب';toast('تعذر الإرسال، تحقق من الإنترنت')});
+}
+let watching=false;
+function watchReg(){if(watching||!Fb.ready||S.reg.status==='none')return;watching=true;
+ Fb.watchApp(capId(),v=>{const R=S.reg;if(v.status===R.status&&(v.note||'')===R.note)return;
+  R.status=v.status;R.note=v.note||'';R.fix=v.fix||[];
+  if(R.status!=='approved'&&S.online)toggleOff();
+  save();regView();draw();
+  if(R.status==='approved')toast('تمت الموافقة على طلبك، يمكنك البدء الآن 🎉');else if(R.status==='rejected')toast('طلبك يحتاج إلى تعديل')})}
+function toggleOff(){S.online=false;S.onMs+=Date.now()-(S.since||Date.now());S.since=null;clearInterval(spawnT);Fb.setOnline(false,capId())}
+
 /* واجهة الربط */
 const CaptainApp=window.CaptainApp={
  onExit(){toast('العودة إلى الصفحة الرئيسية')},
  setProfile(p){Object.assign(S.profile,p);save()},
  pushRequest(r){if(req||active)return false;r.id=++rid;r.pickLL=r.pickLL||pos;r.dropLL=r.dropLL||jit();req=r;showReq();return true}
 };
+if(S.reg.status!=='approved'&&S.online){S.online=false;S.since=null;save()}
+regView();watchReg();
 draw();locate(true);if(S.online){Fb.setOnline(true,capId());S.since=Date.now();spawnT=setInterval(spawn,10000)}
 })();
 </script>
