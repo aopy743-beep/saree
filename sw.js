@@ -1,5 +1,5 @@
 // غيّر رقم الإصدار عند كل تحديث للملفات ليحصل الكباتن على النسخة الجديدة
-const V = 'captain-v6';
+const V = 'captain-v8';
 const SHELL = ['./', './index.html', './manifest.json', './icon.png', './icon-192.png', './icon-maskable.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'];
@@ -26,7 +26,12 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // فتح الصفحة: الشبكة أولاً، وعند انقطاعها النسخة المحفوظة
+  // صفحة الأدمن (captain-admin.html) وأي صفحة أخرى تمر مباشرة دون حفظ
+  const isApp = url.origin === location.origin && (url.pathname === new URL('./', self.registration.scope).pathname || url.pathname.endsWith('/index.html'));
+  if (req.mode === 'navigate' && !isApp) return;
+  if (url.pathname.endsWith('captain-admin.html')) return;
+
+  // فتح التطبيق: الشبكة أولاً، وعند انقطاعها النسخة المحفوظة
   if (req.mode === 'navigate') {
     e.respondWith(fetch(req).then(res => {
       const copy = res.clone(); caches.open(V).then(c => c.put('./index.html', copy)); return res;
