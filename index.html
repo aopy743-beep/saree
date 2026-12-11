@@ -196,6 +196,10 @@ window.Fb=(function(){
       const req={capId:d.captainId,name:String(d.name||''),phone:String(d.phone||''),amount,credit,
         method:String(d.mn||''),ref:String(d.txn||''),status:'pending',createdAt:Date.now()};
       return (receipt?C('recharge_receipts').doc(r.id).set({img:receipt}):Promise.resolve()).then(()=>r.set(req)).then(()=>r.id)},
+    /* إعادة إرسال طلب مرفوض بعد تعديل رقم العملية و/أو الوصل: الطلب نفسه يعود pending */
+    resubmitTopup(id,ref,receipt,prevNote){
+      return (receipt?C('recharge_receipts').doc(id).set({img:receipt}):Promise.resolve())
+        .then(()=>C('recharge_requests').doc(id).update({ref:String(ref),status:'pending',note:'',prevNote:String(prevNote||''),resubmits:FV.increment(1),resubmittedAt:Date.now()}))},
     watchTopups(id,cb){if(db)C('recharge_requests').where('capId','==',id).onSnapshot(s=>{const a=[];s.forEach(c=>a.push(Object.assign({},c.data(),{id:c.id})));cb(a)},noop)},
     update(rideId,data){if(db&&rideId)C('rides').doc(rideId).update(data).catch(noop)}
   };
@@ -340,9 +344,35 @@ function shop(){const c=CARDS[SH.c],m=PAY.find(x=>x.k===SH.m);
   <button class="btn" id="pay" style="margin-top:14px">تأكيد الدفع وإرسال الطلب</button>
   <div class="mut" style="text-align:center;margin-top:8px">يُضاف الرصيد بعد تأكيد الإدارة لاستلام المبلغ.</div></div>`
  :`<div class="box mut" style="text-align:center">${c?'اختر طريقة الدفع لعرض رقم الحساب':'اختر فئة الكارت أولاً'}</div>`}
- ${S.topups.length?'<div class="fl">طلبات الشحن</div>'+S.topups.slice().reverse().map(t=>`<div class="box"><div class="kv"><b>${t.p?`كارت ${fmt(t.p)} د.ع`:esc(t.mn)}</b><span class="pill ${t.status}">${TST[t.status]||t.status}</span></div><div class="mut">${t.mn} · رصيد ${fmt(t.v)} · رقم العملية <span dir="ltr">${esc(t.txn)}</span></div><div class="mut">${new Date(t.ts).toLocaleString('ar-IQ')}</div>${t.note?`<div class="mut" style="color:var(--red);margin-top:4px">${esc(t.note)}</div>`:''}</div>`).join(''):''}`}
+ ${S.topups.length?'<div class="fl">طلبات الشحن</div>'+S.topups.slice().reverse().map(t=>`<div class="box"><div class="kv"><b>${t.p?`كارت ${fmt(t.p)} د.ع`:esc(t.mn)}</b><span class="pill ${t.status}">${TST[t.status]||t.status}</span></div><div class="mut">${t.mn} · رصيد ${fmt(t.v)} · رقم العملية <span dir="ltr">${esc(t.txn)}</span></div><div class="mut">${new Date(t.ts).toLocaleString('ar-IQ')}</div>${t.note?`<div class="mut" style="color:var(--red);margin-top:4px">${esc(t.note)}</div>`:''}${t.status==='rejected'&&t.p?`<button class="btn l" data-edit="${esc(t.id)}" style="margin-top:10px">✏️ تعديل الطلب وإعادة إرساله</button>`:''}</div>`).join(''):''}`}
+function editTopup(id){
+ const t=S.topups.find(x=>x.id===id);if(!t)return;let rc=null;
+ modal(`<h2>تعديل الطلب وإعادة إرساله</h2>
+ <div class="mut">كارت ${fmt(t.p)} د.ع · ${esc(t.mn)}</div>
+ ${t.note?`<div class="mut" style="color:var(--red);margin:6px 0">سبب الرفض: ${esc(t.note)}</div>`:''}
+ <label class="fl" for="etx">رقم العملية</label><input id="etx" dir="ltr" inputmode="numeric" value="${esc(t.txn)}"><div class="err" id="etxE"></div>
+ <label class="fl" for="erI">صورة وصل التحويل</label>
+ <button type="button" class="up" id="erB"><img alt=""><span>📷 اختر صورة جديدة (اختياري)</span></button><input type="file" class="vh" id="erI" accept="image/*" tabindex="-1">
+ <div class="mut" style="margin-top:6px">إن لم تختر صورة جديدة يبقى الوصل السابق.</div><div class="err" id="erE"></div>
+ <div class="row" style="margin-top:14px"><button class="btn l" id="eC">إلغاء</button><button class="btn" id="eS">إعادة الإرسال</button></div>`,m=>{
+  const tx=m.querySelector('#etx'),ri=m.querySelector('#erI'),sp=m.querySelector('#erB span');
+  tx.oninput=()=>{const v=tx.value.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^0-9A-Za-z-]/g,'');if(tx.value!==v)tx.value=v};
+  m.querySelector('#erB').onclick=()=>{ri.value='';ri.click()};
+  ri.onchange=()=>{const f=ri.files[0];if(!f)return;sp.textContent='جارٍ تجهيز الصورة…';
+   shrink(f).then(u=>{rc=u;m.querySelector('#erB img').src=u;sp.textContent='تغيير الصورة';m.querySelector('#erE').textContent=''})
+   .catch(()=>{sp.textContent='📷 اختر صورة جديدة (اختياري)';m.querySelector('#erE').textContent='تعذر قراءة الصورة، جرّب صورة أخرى'})};
+  m.querySelector('#eC').onclick=closeM;
+  m.querySelector('#eS').onclick=()=>{
+   const v=tx.value.trim(),e1=v.length<4?'اكتب رقم العملية كما هو في رسالة التحويل':S.topups.some(x=>x.id!==id&&x.txn===v&&x.status!=='rejected')?'رقم العملية هذا مستخدم في طلب سابق':'';
+   m.querySelector('#etxE').textContent=e1;if(e1)return;
+   if(v===t.txn&&!rc){m.querySelector('#erE').textContent='غيّر رقم العملية أو أرفق وصلاً جديداً';return}
+   const b=m.querySelector('#eS');b.disabled=true;b.textContent='جارٍ الإرسال…';
+   if(!Fb.ready){t.status='pending';t.note='';t.txn=v;save();closeM();rShop();return}
+   Fb.resubmitTopup(id,v,rc,t.note).then(()=>{t.status='pending';t.note='';t.txn=v;save();closeM();rShop();toast('أُعيد إرسال الطلب للإدارة')})
+    .catch(e=>{b.disabled=false;b.textContent='إعادة الإرسال';toast('تعذر الإرسال ['+((e&&e.code)||'?')+']')})}})}
 function rShop(){const y=$('#page').scrollTop;go('shop');$('#page').scrollTop=y}
 function bindShop(){const q=s=>$('#page '+s);
+ $$('#page [data-edit]').forEach(b=>b.onclick=()=>editTopup(b.dataset.edit));
  $$('#page [data-card]').forEach(b=>b.onclick=()=>{SH.c=+b.dataset.card;rShop()});
  $$('#page [data-pm]').forEach(b=>b.onclick=()=>{SH.m=b.dataset.pm;rShop()});
  if(!q('#pay'))return;const m=PAY.find(x=>x.k===SH.m),tx=q('#tx');
@@ -360,11 +390,12 @@ function bindShop(){const q=s=>$('#page '+s);
   const fin=id=>{S.topups.push(Object.assign({id,cr:false},t));save();SH={c:null,m:null,rc:null,tx:''};go('shop');watchShop();toast('تم إرسال طلبك، سيُضاف الرصيد بعد تأكيد الدفع')};
   if(!Fb.ready){const id='demo'+Date.now();fin(id);setTimeout(()=>applyTopups([{id,status:'approved'}]),4000);return}
   Fb.submitTopup(Object.assign({captainId:capId(),name:S.profile.name,phone:S.profile.phone},t),SH.rc).then(fin)
-   .catch(()=>{b.disabled=false;b.textContent='تأكيد الدفع وإرسال الطلب';toast('تعذر الإرسال، تحقق من الإنترنت')})}}
+   .catch(e=>{b.disabled=false;b.textContent='تأكيد الدفع وإرسال الطلب';toast('تعذر الإرسال ['+((e&&e.code)||'?')+']')})}}
 /* يُضاف الرصيد مرة واحدة فقط لكل طلب وافقت عليه الإدارة */
 function applyTopups(list){let ch=false;
  list.forEach(v=>{const t=S.topups.find(x=>x.id===v.id);if(!t)return;
-  if(v.status!==t.status||(v.note||'')!==t.note){t.status=v.status;t.note=v.note||'';ch=true}
+  if(v.ref&&v.ref!==t.txn){t.txn=v.ref;ch=true}
+   if(v.status!==t.status||(v.note||'')!==t.note){t.status=v.status;t.note=v.note||'';ch=true}
   if(t.status==='approved'&&!t.cr){t.cr=true;if(!Fb.ready)S.balance+=t.v;ch=true;beep();toast('تم شحن رصيدك بـ '+fmt(t.v)+' د.ع')}});
  if(ch){save();draw();if(curP==='shop')rShop();else if(curP==='earn')go('earn')}}
 /* أرباح المحفظة والحوافز تُرسل للأدمن ليضيفها، لأن الكابتن لا يستطيع زيادة رصيده بنفسه */
@@ -438,7 +469,7 @@ function submitReg(){
  S.reg.d=d;S.profile={name:d.name,phone:d.phone};
  const done=()=>{S.reg.status='pending';S.reg.note='';S.reg.fix=[];save();regView();watchReg();toast('تم إرسال طلبك إلى الإدارة')};
  if(!Fb.ready){done();setTimeout(()=>{S.reg.status='approved';save();regView();toast('وضع تجريبي: تمت الموافقة تلقائياً')},4000);return}
- Fb.submitApp(capId(),d).then(done).catch(()=>{b.disabled=false;b.textContent='إرسال الطلب';toast('تعذر الإرسال، تحقق من الإنترنت')});
+ Fb.submitApp(capId(),d).then(done).catch(e=>{b.disabled=false;b.textContent='إرسال الطلب';toast('تعذر الإرسال ['+((e&&e.code)||'?')+']')});
 }
 let watching=false;
 function watchReg(){if(watching||!Fb.ready||S.reg.status==='none')return;watching=true;
@@ -458,7 +489,7 @@ const CaptainApp=window.CaptainApp={
 };
 if(S.reg.status!=='approved'&&S.online){S.online=false;S.since=null;save()}
 regView();watchReg();watchShop();watchBal();
-draw();locate(true);if(S.online){Fb.setOnline(true,capId());S.since=Date.now();spawnT=setInterval(spawn,10000)}
+draw();setTimeout(()=>toast(Fb.ready?'متصل بـ Firebase · v5':'وضع تجريبي: Firebase لم يُحمَّل'),1500);locate(true);if(S.online){Fb.setOnline(true,capId());S.since=Date.now();spawnT=setInterval(spawn,10000)}
 })();
 </script>
 <script>
