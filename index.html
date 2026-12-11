@@ -4,6 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>سريع كابتن</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#111827">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="تكسي سريع">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -100,6 +106,62 @@ button:focus-visible{outline:3px solid var(--org);outline-offset:2px}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<!-- Firebase (نسخة compat) -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+/* ضع بيانات مشروعك من Firebase Console ← Project settings ← Your apps */
+const firebaseConfig={
+  apiKey:"YOUR_API_KEY",
+  authDomain:"YOUR_PROJECT.firebaseapp.com",
+  databaseURL:"https://YOUR_PROJECT-default-rtdb.firebaseio.com",
+  projectId:"YOUR_PROJECT",
+  storageBucket:"YOUR_PROJECT.appspot.com",
+  messagingSenderId:"YOUR_SENDER_ID",
+  appId:"YOUR_APP_ID"
+};
+/* جسر بين واجهة الكابتن و Firebase. بدون مفاتيح يعمل التطبيق بالطلبات التجريبية */
+window.Fb=(function(){
+  let db=null,cap=null,watch=null,q=[],pump=null,ref=null;
+  try{if(firebaseConfig.apiKey!=="YOUR_API_KEY"&&window.firebase){firebase.initializeApp(firebaseConfig);db=firebase.database()}}
+  catch(e){console.warn('Firebase:',e)}
+  const toReq=(id,r)=>({rideId:id,from:r.pickupAddress||'موقع الزبون',to:r.dropoffAddress||'الوجهة',
+    fare:+r.fare||0,km:+r.distanceKm||'—',min:+r.etaMin||'—',pay:r.payment==='wallet'?'المحفظة':'نقداً',
+    pickLL:r.pickupLat!=null?[+r.pickupLat,+r.pickupLng]:null,dropLL:r.dropoffLat!=null?[+r.dropoffLat,+r.dropoffLng]:null,
+    name:r.customerName||'زبون',phone:r.customerPhone||''});
+  const api={
+    get live(){return !!db&&!!cap},
+    setOnline(on,id){
+      if(!db)return;
+      if(on){
+        cap=db.ref('captains/'+id);
+        cap.onDisconnect().update({status:'offline'});
+        cap.update({status:'online',lastUpdated:Date.now()});
+        if(navigator.geolocation&&watch==null)watch=navigator.geolocation.watchPosition(p=>cap&&cap.update({lat:p.coords.latitude,lng:p.coords.longitude,lastUpdated:Date.now()}),()=>{},{enableHighAccuracy:true});
+        ref=db.ref('rides').orderByChild('status').equalTo('pending');
+        ref.on('child_added',s=>q.push(toReq(s.key,s.val())));
+        ref.on('child_removed',s=>{q=q.filter(r=>r.rideId!==s.key)});
+        pump=setInterval(()=>{if(q.length&&!document.querySelector('#modal.show')&&window.CaptainApp&&CaptainApp.pushRequest(q[0]))q.shift()},1500);
+      }else{
+        if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null}
+        if(ref)ref.off();clearInterval(pump);q=[];
+        if(cap){cap.update({status:'offline',lastUpdated:Date.now()});cap.onDisconnect().cancel()}
+        cap=null;
+      }
+    },
+    /* transaction: يقبل الطلب فقط إذا كان ما زال pending، فلا يأخذه كابتنان */
+    accept(rideId,id){
+      return db.ref('rides/'+rideId).transaction(r=>{
+        if(!r||r.status!=='pending')return;
+        r.status='accepted';r.captainId=id;r.acceptedAt=Date.now();return r;
+      }).then(res=>res.committed);
+    },
+    update(rideId,data){if(db&&rideId)db.ref('rides/'+rideId).update(data).catch(()=>{})}
+  };
+  return api;
+})();
+</script>
+
 <script>
 (function(){
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -108,6 +170,7 @@ const KEY='cap2_state',FEE=.12,GOVS=['بغداد','البصرة','نينوى','�
 const AREAS=['المنصور','الكرادة','الجادرية','الأعظمية','زيونة','الكاظمية','اليرموك','الدورة','بغداد الجديدة','العلاوي'];
 const D={balance:57750,limit:-10000,online:false,onMs:0,trips:[],gov:null,dest:null,claimed:[],profile:{name:'امير احسان علي',phone:'07764210063'},set:{cash:true,wallet:true,sound:true}};
 let S=D;try{S=Object.assign({},D,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+const capId=()=>'cap_'+String(S.profile.phone).replace(/\D/g,'');
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2300)};
 const beep=()=>{if(!S.set.sound)return;try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.frequency.value=880;g.gain.value=.2;o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.3)}catch(e){}};
@@ -141,7 +204,7 @@ $('#inc').onclick=()=>go('earn');$('#avBtn').onclick=()=>go('more');
 /* الطلبات */
 let req=null,ct=null,active=null,rid=0,spawnT=null;
 const jit=()=>[pos[0]+(Math.random()-.5)*.03,pos[1]+(Math.random()-.5)*.03];
-function spawn(){if(!S.online||active||req||$('#modal').classList.contains('show'))return;
+function spawn(){if(Fb.live)return;if(!S.online||active||req||$('#modal').classList.contains('show'))return;
  let a=AREAS[Math.random()*10|0],b;do{b=AREAS[Math.random()*10|0]}while(a===b);
  const pay=Math.random()>.4?'نقداً':'المحفظة';if(pay==='نقداً'&&!S.set.cash||pay!=='نقداً'&&!S.set.wallet)return;
  CaptainApp.pushRequest({from:a,to:b,fare:(3+Math.random()*9|0)*1000,km:+(1+Math.random()*7).toFixed(1),min:3+Math.random()*9|0,pay,pickLL:jit(),dropLL:jit(),name:'زبون سريع',phone:'07700000000'})}
@@ -153,12 +216,12 @@ function showReq(){
  <div class="row"><button class="btn r" id="rj" style="flex:.6">رفض</button><button class="btn" id="ra">قبول الطلب</button></div>`,()=>{
   beep();
   ct=setInterval(()=>{left--;$('#rn').textContent=left;$('#rc').style.strokeDashoffset=C*(1-left/20);if(left<=0){dismiss();toast('انتهى وقت الطلب')}},1000);
-  $('#rj').onclick=dismiss;$('#ra').onclick=()=>{const r0=req;dismiss(true);start(r0)}});
+  $('#rj').onclick=dismiss;$('#ra').onclick=()=>{const r0=req;dismiss(true);if(!r0.rideId)return start(r0);toast('جارٍ تأكيد الطلب…');Fb.accept(r0.rideId,capId()).then(ok=>ok?start(r0):toast('أخذ كابتن آخر هذا الطلب')).catch(()=>toast('تعذر قبول الطلب، تحقق من الإنترنت'))}});
 }
 function dismiss(k){clearInterval(ct);lock=false;if(!k)req=null;closeM();if(k)req=null}
 function start(r){active={r,step:0};draw();map.fitBounds([r.pickLL,r.dropLL],{padding:[60,60]});toast('تم قبول الطلب')}
 const STEPS=['وصلت إلى الزبون','بدء الرحلة','إنهاء الرحلة'],LBL=['بالطريق إلى الزبون','بانتظار الزبون','الرحلة جارية'];
-function finish(){const r=active.r,fee=Math.round(r.fare*FEE);
+function finish(){const r=active.r,fee=Math.round(r.fare*FEE);Fb.update(r.rideId,{status:'completed',completedAt:Date.now()});
  S.balance+=r.pay==='نقداً'?-fee:r.fare-fee;S.trips.push({from:r.from,to:r.to,fare:r.fare,fee,pay:r.pay,ts:Date.now()});save();active=null;draw();
  lock=true;modal(`<h2 style="text-align:center">اكتملت الرحلة ✓</h2><div class="box"><div class="kv"><span>الأجرة</span><b>${fmt(r.fare)}</b></div><div class="kv"><span>عمولة التطبيق (12%)</span><b>-${fmt(fee)}</b></div><div class="kv"><span>صافي ربحك</span><b style="color:var(--mint)">${fmt(r.fare-fee)}</b></div></div>${r.pay==='نقداً'?'<div class="mut" style="text-align:center;margin-bottom:10px">استلم الأجرة نقداً من الزبون</div>':''}<button class="btn" id="ok">تم</button>`,()=>{$('#ok').onclick=()=>{lock=false;closeM()}})}
 
@@ -172,7 +235,7 @@ function draw(){
  if(active){const r=active.r;$('#home').innerHTML=`<div class="card"><div class="rq"><div style="flex:1"><div class="mut">${LBL[active.step]} · ${r.pay}</div><div class="fare">${fmt(r.fare)} <small style="font-size:15px">د.ع</small></div></div><a href="tel:${r.phone}" class="btn l" style="width:52px;padding:14px 0;text-align:center;text-decoration:none">📞</a></div><div class="steps">${[0,1,2].map(i=>`<i class="${i<active.step?'d':''}"></i>`).join('')}</div><div class="tl"><p>${esc(r.from)}</p><p>${esc(r.to)}</p></div><div class="row"><button class="btn l" id="tc" style="flex:.5">إلغاء</button><button class="btn l" id="tn" style="flex:.6">🧭 تنقل</button><button class="btn" id="tx">${STEPS[active.step]}</button></div></div>`;
   $('#tx').onclick=()=>{if(active.step<2){active.step++;draw()}else finish()};
   $('#tn').onclick=()=>{const p=active.step<1?r.pickLL:r.dropLL;window.open('https://www.google.com/maps/dir/?api=1&destination='+p[0]+','+p[1],'_blank','noopener')};
-  $('#tc').onclick=()=>{lock=true;modal('<h2>إلغاء الرحلة؟</h2><p class="mut">كثرة الإلغاء تؤثر على تقييمك.</p><div class="row"><button class="btn l" id="n">تراجع</button><button class="btn r" id="y">نعم، إلغاء</button></div>',()=>{$('#n').onclick=()=>{lock=false;closeM()};$('#y').onclick=()=>{lock=false;active=null;closeM();draw();toast('تم إلغاء الرحلة')}})};
+  $('#tc').onclick=()=>{lock=true;modal('<h2>إلغاء الرحلة؟</h2><p class="mut">كثرة الإلغاء تؤثر على تقييمك.</p><div class="row"><button class="btn l" id="n">تراجع</button><button class="btn r" id="y">نعم، إلغاء</button></div>',()=>{$('#n').onclick=()=>{lock=false;closeM()};$('#y').onclick=()=>{lock=false;Fb.update(active.r.rideId,{status:'pending',captainId:null,acceptedAt:null});active=null;closeM();draw();toast('تم إلغاء الرحلة')}})};
   return}
  $('#home').innerHTML=`<div class="card"><button id="go">${S.online?'إيقاف':'ابدأ'}</button><div class="stats"><div>${T.length}<small>رحلات</small></div><div>${fmt(earn)}<small>أرباح اليوم</small></div><div>${hrs}<small>ساعات</small></div></div></div>`;
  $('#go').onclick=toggle;
@@ -180,7 +243,7 @@ function draw(){
 function toggle(){
  if(!S.online&&S.balance<=S.limit)return toast('رصيدك تحت الحد، زد رصيدك أولاً');
  S.online=!S.online;if(S.online)S.since=Date.now();else{S.onMs+=Date.now()-S.since;S.since=null}save();
- clearInterval(spawnT);if(S.online)spawnT=setInterval(spawn,10000);else{req=null}
+ Fb.setOnline(S.online,capId());clearInterval(spawnT);if(S.online)spawnT=setInterval(spawn,10000);else{req=null}
  draw();toast(S.online?'أنت متصل الآن':'أنت غير متصل')}
 
 /* الصفحات */
@@ -219,124 +282,13 @@ $('#chSet').onclick=()=>go('more');
 const CaptainApp=window.CaptainApp={
  onExit(){toast('العودة إلى الصفحة الرئيسية')},
  setProfile(p){Object.assign(S.profile,p);save()},
- pushRequest(r){if(req||active)return;r.id=++rid;req=r;showReq()}
+ pushRequest(r){if(req||active)return false;r.id=++rid;r.pickLL=r.pickLL||pos;r.dropLL=r.dropLL||jit();req=r;showReq();return true}
 };
-draw();locate(true);if(S.online){S.since=Date.now();spawnT=setInterval(spawn,10000)}
+draw();locate(true);if(S.online){Fb.setOnline(true,capId());S.since=Date.now();spawnT=setInterval(spawn,10000)}
 })();
 </script>
-  <!-- 1. ربط ملف الـ Manifest الأساسي لاستخراج الـ APK -->
 <script>
-  // إضافة رابط manifest تلقائياً في رأس الصفحة إذا لم يكن موجوداً
-  if (!document.querySelector('link[rel="manifest"]')) {
-    const manifestLink = document.createElement('link');
-    manifestLink.rel = 'manifest';
-    manifestLink.href = 'manifest.json';
-    document.head.appendChild(manifestLink);
-  }
-
-  // تسجيل Service Worker ليعمل التطبيق بدون أخطاء في PWABuilder
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js').catch(err => console.log('SW:', err));
-    });
-  }
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(e=>console.warn('SW:',e)));
 </script>
-
-<!-- 2. مكتبات Firebase للربط اللحظي مع تطبيق الزبون -->
-<script src="https://gstatic.com"></script>
-<script src="https://gstatic.com"></script>
-
-<script>
-  // إعدادات مشروعك في Firebase (ضع بياناتك الحقيقية هنا لاحقاً)
-  const firebaseConfig = {
-    apiKey: "YOUR_API_KEY",
-    authDomain: "YOUR_https://firebaseapp.com",
-    databaseURL: "https://YOUR_https://firebaseio.com",
-    projectId: "YOUR_PROJECT",
-    storageBucket: "YOUR_https://appspot.com",
-    messagingSenderId: "YOUR_SENDER_ID",
-    appId: "YOUR_APP_ID"
-  };
-
-  let db = null;
-  try {
-    if (firebaseConfig.apiKey !== "YOUR_API_KEY") {
-      firebase.initializeApp(firebaseConfig);
-      db = firebase.database();
-    }
-  } catch (e) { console.log("بانتظار إعداد مفاتيح Firebase"); }
-
-  const captainId = "captain_101";
-  let isOnline = false;
-  let gpsWatchId = null;
-
-  // دالة تبديل حالة الكابتن (متصل / غير متصل) وتشغيل GPS
-  function toggleStatusAction(statusElement) {
-    isOnline = !isOnline;
-    statusElement.textContent = isOnline ? "متصل" : "غير متصل";
-    statusElement.style.backgroundColor = isOnline ? "#10B981" : ""; // أخضر عند الاتصال
-
-    if (isOnline) {
-      // تفعيل GPS
-      if (navigator.geolocation) {
-        gpsWatchId = navigator.geolocation.watchPosition((pos) => {
-          if (db) {
-            db.ref('captains/' + captainId).update({
-              status: 'online',
-              lat: pos.coords.latitude,
-              lng: pos.coords.longitude,
-              lastUpdated: Date.now()
-            });
-          }
-        }, (err) => console.warn("يرجى تفعيل صلاحية الموقع GPS"), { enableHighAccuracy: true });
-      }
-      if (db) listenForIncomingRides();
-      alert("أنت الآن متصل وجاهز لاستقبال الطلبات");
-    } else {
-      if (gpsWatchId) navigator.geolocation.clearWatch(gpsWatchId);
-      if (db) {
-        db.ref('captains/' + captainId).update({ status: 'offline' });
-        db.ref('rides').off();
-      }
-      alert("تم التحويل إلى وضع غير متصل");
-    }
-  }
-
-  // الاستماع لطلبات الزبائن الجديدة
-  function listenForIncomingRides() {
-    db.ref('rides').orderByChild('status').equalTo('pending').on('child_added', (snapshot) => {
-      const rideId = snapshot.key;
-      const ride = snapshot.val();
-      
-      const accept = confirm(
-        `🔔 طلب رحلة جديد!\n` +
-        `من: ${ride.pickupAddress || 'موقع الزبون'}\n` +
-        `إلى: ${ride.dropoffAddress || 'الوجهة'}\n` +
-        `الأجرة: ${ride.fare || 'غير محددة'} د.ع\n\n` +
-        `هل تريد قبول الرحلة؟`
-      );
-
-      if (accept) {
-        db.ref('rides/' + rideId).update({
-          status: 'accepted',
-          captainId: captainId,
-          acceptedAt: Date.now()
-        }).then(() => alert("تم قبول الرحلة! توجه للزبون الآن."));
-      }
-    });
-  }
-
-  // ربط زر "غير متصل" الموجود في تصميمك تلقائياً عند فتح التطبيق
-  document.addEventListener("DOMContentLoaded", () => {
-    const allElements = document.querySelectorAll('button, div, span');
-    allElements.forEach(el => {
-      if (el.textContent.trim() === "غير متصل") {
-        el.style.cursor = "pointer";
-        el.addEventListener("click", () => toggleStatusAction(el));
-      }
-    });
-  });
-</script>
-
 </body>
 </html>
