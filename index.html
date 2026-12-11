@@ -130,68 +130,74 @@ button:focus-visible{outline:3px solid var(--org);outline-offset:2px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <!-- Firebase (نسخة compat) -->
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
-/* ضع بيانات مشروعك من Firebase Console ← Project settings ← Your apps */
+/* نفس مشروع صفحة الأدمن (Firestore) */
 const firebaseConfig={
-  apiKey:"YOUR_API_KEY",
-  authDomain:"YOUR_PROJECT.firebaseapp.com",
-  databaseURL:"https://YOUR_PROJECT-default-rtdb.firebaseio.com",
-  projectId:"YOUR_PROJECT",
-  storageBucket:"YOUR_PROJECT.appspot.com",
-  messagingSenderId:"YOUR_SENDER_ID",
-  appId:"YOUR_APP_ID"
+  apiKey:"AIzaSyBeuinPd0RcMtsnUfMLhmu1bhbNGMlkC4I",
+  authDomain:"taxi-saree-d1227.firebaseapp.com",
+  projectId:"taxi-saree-d1227",
+  storageBucket:"taxi-saree-d1227.firebasestorage.app",
+  messagingSenderId:"502855369020",
+  appId:"1:502855369020:web:e541f7f0e83790526d9e39"
 };
-/* جسر بين واجهة الكابتن و Firebase. بدون مفاتيح يعمل التطبيق بالطلبات التجريبية */
+/* جسر بين واجهة الكابتن و Firestore. إن لم يُحمَّل Firebase يعمل التطبيق بالطلبات التجريبية */
 window.Fb=(function(){
-  let db=null,cap=null,watch=null,q=[],pump=null,ref=null;
-  try{if(firebaseConfig.apiKey!=="YOUR_API_KEY"&&window.firebase){firebase.initializeApp(firebaseConfig);db=firebase.database()}}
+  let db=null,FV=null,cap=null,watch=null,q=[],pump=null,unRides=null;
+  try{if(window.firebase){firebase.initializeApp(firebaseConfig);db=firebase.firestore();FV=firebase.firestore.FieldValue}}
   catch(e){console.warn('Firebase:',e)}
+  const C=n=>db.collection(n),noop=()=>{};
+  const mapSt=s=>s==='active'?'approved':s==='suspended'?'rejected':(s||'pending');
   const toReq=(id,r)=>({rideId:id,from:r.pickupAddress||'موقع الزبون',to:r.dropoffAddress||'الوجهة',
     fare:+r.fare||0,km:+r.distanceKm||'—',min:+r.etaMin||'—',pay:r.payment==='wallet'?'المحفظة':'نقداً',
     pickLL:r.pickupLat!=null?[+r.pickupLat,+r.pickupLng]:null,dropLL:r.dropoffLat!=null?[+r.dropoffLat,+r.dropoffLng]:null,
     name:r.customerName||'زبون',phone:r.customerPhone||''});
+  addEventListener('pagehide',()=>{if(db&&cap)C('captains').doc(cap).update({online:false,lastSeen:Date.now()}).catch(noop)});
   const api={
     get live(){return !!db&&!!cap},
     setOnline(on,id){
       if(!db)return;
       if(on){
-        cap=db.ref('captains/'+id);
-        cap.onDisconnect().update({status:'offline'});
-        cap.update({status:'online',lastUpdated:Date.now()});
-        if(navigator.geolocation&&watch==null)watch=navigator.geolocation.watchPosition(p=>cap&&cap.update({lat:p.coords.latitude,lng:p.coords.longitude,lastUpdated:Date.now()}),()=>{},{enableHighAccuracy:true});
-        ref=db.ref('rides').orderByChild('status').equalTo('pending');
-        ref.on('child_added',s=>q.push(toReq(s.key,s.val())));
-        ref.on('child_removed',s=>{q=q.filter(r=>r.rideId!==s.key)});
+        cap=id;
+        C('captains').doc(id).update({online:true,lastSeen:Date.now()}).catch(noop);
+        if(navigator.geolocation&&watch==null)watch=navigator.geolocation.watchPosition(p=>cap&&C('captain_locations').doc(cap).set({lat:p.coords.latitude,lng:p.coords.longitude,lastUpdated:Date.now()}).catch(noop),noop,{enableHighAccuracy:true});
+        if(unRides)unRides();
+        unRides=C('rides').where('status','==','pending').onSnapshot(s=>s.docChanges().forEach(ch=>{
+          if(ch.type==='added')q.push(toReq(ch.doc.id,ch.doc.data()));
+          else if(ch.type==='removed')q=q.filter(r=>r.rideId!==ch.doc.id)}),noop);
         pump=setInterval(()=>{if(q.length&&!document.querySelector('#modal.show')&&window.CaptainApp&&CaptainApp.pushRequest(q[0]))q.shift()},1500);
       }else{
         if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null}
-        if(ref)ref.off();clearInterval(pump);q=[];
-        if(cap){cap.update({status:'offline',lastUpdated:Date.now()});cap.onDisconnect().cancel()}
+        if(unRides){unRides();unRides=null}clearInterval(pump);q=[];
+        if(cap){C('captains').doc(cap).update({online:false,lastSeen:Date.now()}).catch(noop)}
         cap=null;
       }
     },
     /* transaction: يقبل الطلب فقط إذا كان ما زال pending، فلا يأخذه كابتنان */
     accept(rideId,id){
-      return db.ref('rides/'+rideId).transaction(r=>{
-        if(!r||r.status!=='pending')return;
-        r.status='accepted';r.captainId=id;r.acceptedAt=Date.now();return r;
-      }).then(res=>res.committed);
+      const ref=C('rides').doc(rideId);
+      return db.runTransaction(tx=>tx.get(ref).then(s=>{
+        if(!s.exists||s.data().status!=='pending')return false;
+        tx.update(ref,{status:'accepted',captainId:id,acceptedAt:Date.now()});return true}));
     },
     get ready(){return !!db},
-    /* طلب التسجيل يُحفظ في captainApps/<id> ليراجعه الأدمن:
-       الأدمن يغيّر status إلى approved أو rejected، ويكتب note وقائمة fix بأسماء الحقول المطلوب تعديلها */
+    /* طلب التسجيل: captains/<id> بالحالة pending، والصور في captain_docs/<id> (تظهر في صفحة الأدمن) */
     submitApp(id,d){const info=Object.assign({},d),docs={};['idF','idB','res','car'].forEach(k=>{docs[k]=info[k];delete info[k]});
-      return db.ref('captainDocs/'+id).set(docs).then(()=>db.ref('captainApps/'+id).set(Object.assign(info,{status:'pending',note:'',fix:null,submittedAt:firebase.database.ServerValue.TIMESTAMP})))},
-    /* الرصيد في captains/<id>/balance: الأدمن يزيده، والكابتن يستطيع فقط خصم العمولة */
-    watchBalance(id,cb){if(db)db.ref('captains/'+id+'/balance').on('value',s=>cb(s.val()))},
-    addBalance(id,delta){return db.ref('captains/'+id+'/balance').transaction(b=>(b||0)+delta)},
-    watchApp(id,cb){if(db)db.ref('captainApps/'+id).on('value',s=>{const v=s.val();if(v)cb(v)})},
-    /* طلب شراء كارت: topups/<id> (status: pending ← approved أو rejected مع note)، والوصل في topupReceipts/<id> */
-    submitTopup(d,receipt){const r=db.ref('topups').push();return (receipt?db.ref('topupReceipts/'+r.key).set(receipt):Promise.resolve())
-      .then(()=>r.set(Object.assign({},d,{createdAt:firebase.database.ServerValue.TIMESTAMP}))).then(()=>r.key)},
-    watchTopups(id,cb){if(db)db.ref('topups').orderByChild('captainId').equalTo(id).on('value',s=>{const a=[];s.forEach(c=>{a.push(Object.assign({},c.val(),{id:c.key}))});cb(a)})},
-    update(rideId,data){if(db&&rideId)db.ref('rides/'+rideId).update(data).catch(()=>{})}
+      return C('captains').doc(id).set(Object.assign(info,{status:'pending',note:'',fix:[],online:false,submittedAt:Date.now()}))
+        .then(()=>C('captain_docs').doc(id).set(docs))},
+    /* الرصيد في captain_wallets/<id>: الأدمن يزيده، والكابتن يستطيع فقط الخصم */
+    watchBalance(id,cb){if(db)C('captain_wallets').doc(id).onSnapshot(s=>cb(s.exists?s.data().balance:null),noop)},
+    addBalance(id,delta){return C('captain_wallets').doc(id).set({balance:FV.increment(delta)},{merge:true})},
+    watchApp(id,cb){if(db)C('captains').doc(id).onSnapshot(s=>{if(s.exists){const v=s.data();cb(Object.assign({},v,{status:mapSt(v.status)}))}},noop)},
+    /* طلب شراء كارت أو إضافة رصيد: recharge_requests/<id>، والوصل في recharge_receipts/<id> */
+    submitTopup(d,receipt){
+      const r=C('recharge_requests').doc(),card=+d.p>0,credit=Math.round(+d.v||0),
+        amount=card?Math.round(+d.p):Math.min(100000,Math.max(1000,credit));
+      const req={capId:d.captainId,name:String(d.name||''),phone:String(d.phone||''),amount,credit,
+        method:String(d.mn||''),ref:String(d.txn||''),status:'pending',createdAt:Date.now()};
+      return (receipt?C('recharge_receipts').doc(r.id).set({img:receipt}):Promise.resolve()).then(()=>r.set(req)).then(()=>r.id)},
+    watchTopups(id,cb){if(db)C('recharge_requests').where('capId','==',id).onSnapshot(s=>{const a=[];s.forEach(c=>a.push(Object.assign({},c.data(),{id:c.id})));cb(a)},noop)},
+    update(rideId,data){if(db&&rideId)C('rides').doc(rideId).update(data).catch(noop)}
   };
   return api;
 })();
@@ -389,7 +395,7 @@ const getF=k=>IMG.includes(k)?S.reg.d[k]:k==='phone'?rq('#r_phone').value:rq('#r
 const showF=(k,m)=>{const w=rq(`[data-f="${k}"]`);if(!w)return;w.classList.toggle('bad',m!==true);w.querySelector('.err').textContent=m===true?'':m};
 const raw=f=>new Promise((ok,no)=>{if(f.size>4e6)return no('big');const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(f)});
 const shrink=f=>new Promise((ok,no)=>{if(f.type&&!/^image\//.test(f.type))return no('type');const u=URL.createObjectURL(f),i=new Image();
- i.onload=()=>{try{const k=Math.min(1,1200/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k|0;c.height=i.height*k|0;c.getContext('2d').drawImage(i,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.72))}catch(e){raw(f).then(ok,no)}URL.revokeObjectURL(u)};
+ i.onload=()=>{try{const k=Math.min(1,900/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k|0;c.height=i.height*k|0;c.getContext('2d').drawImage(i,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.6))}catch(e){raw(f).then(ok,no)}URL.revokeObjectURL(u)};
  i.onerror=()=>{URL.revokeObjectURL(u);raw(f).then(ok,no)};i.src=u});
 function regView(){
  const R=S.reg,el=$('#reg'),d=R.d;el.classList.toggle('show',R.status!=='approved');
