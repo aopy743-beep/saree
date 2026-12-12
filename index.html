@@ -214,7 +214,7 @@ const KEY='cap2_state',FEE=.12,GOVS=['بغداد','البصرة','نينوى','�
 const AREAS=['المنصور','الكرادة','الجادرية','الأعظمية','زيونة','الكاظمية','اليرموك','الدورة','بغداد الجديدة','العلاوي'];
 const D={balance:57750,limit:-10000,online:false,onMs:0,trips:[],gov:null,dest:null,claimed:[],profile:{name:'',phone:''},reg:{status:'none',note:'',fix:[],d:{}},topups:[],set:{cash:true,wallet:true,sound:true,autoStart:true,nav:'google'}};
 let S=D;try{S=Object.assign({},D,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
-S.set=Object.assign({},D.set,S.set||{});
+S.set=Object.assign({},D.set,S.set||{});S.set.wallet=false;S.set.autoStart=false;
 const capId=()=>'cap_'+String(S.profile.phone).replace(/\D/g,'');
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2300)};
@@ -270,9 +270,8 @@ function syncRoute(){
   if(fresh)map.fitBounds(L.latLngBounds(pts.concat([pos])),{paddingTopLeft:[30,110],paddingBottomRight:[30,330],maxZoom:17})})}
 /* عند الوصول إلى الزبون (80 متراً): تبدأ الرحلة تلقائياً إن كان الخيار مفعّلاً */
 function checkArrive(){if(!active||active.step!==0||!active.r.pickLL)return;if(dist(pos,active.r.pickLL)>80)return;
- const auto=S.set.autoStart!==false;active.step=auto?2:1;
- Fb.update(active.r.rideId,auto?{arrivedAt:Date.now(),startedAt:Date.now()}:{arrivedAt:Date.now()});
- beep();toast(auto?'وصلت إلى الزبون · بدأت الرحلة 🚕':'وصلت إلى الزبون');draw()}
+ active.step=1;Fb.update(active.r.rideId,{arrivedAt:Date.now()});
+ beep();toast('وصلت إلى الزبون · اضغط «بدء الرحلة» عند ركوبه');draw()}
 map.on('click',e=>{if(!pick)return;pick=false;S.dest=[+e.latlng.lat.toFixed(5),+e.latlng.lng.toFixed(5)];save();drawDest();toast('تم تحديد نقطة الوصول')});
 function drawDest(){if(dmk){map.removeLayer(dmk);dmk=null}if(S.dest)dmk=L.marker(S.dest).addTo(map);$('#chDest').classList.toggle('sel',!!S.dest);$('#chDest').textContent=S.dest?'⭐ إلغاء نقطة الوصول':'⭐ نقطة الوصول';$('#chGov').classList.toggle('sel',!!S.gov);$('#chGov').textContent='🛣️ '+(S.gov?'إلى '+S.gov:'بين المحافظات')}
 $('#chDest').onclick=()=>{if(S.dest){S.dest=null;save();drawDest();return toast('تم الإلغاء')}pick=true;go('home');toast('اضغط على الخريطة لتحديد الوجهة')};
@@ -295,7 +294,7 @@ let req=null,ct=null,active=null,rid=0,spawnT=null;
 const jit=()=>[pos[0]+(Math.random()-.5)*.03,pos[1]+(Math.random()-.5)*.03];
 function spawn(){if(Fb.live)return;if(!S.online||!gpsOn()||active||req||$('#modal').classList.contains('show'))return;
  let a=AREAS[Math.random()*10|0],b;do{b=AREAS[Math.random()*10|0]}while(a===b);
- const pay=Math.random()>.4?'نقداً':'المحفظة';if(pay==='نقداً'&&!S.set.cash||pay!=='نقداً'&&!S.set.wallet)return;
+ const pay='نقداً';if(!S.set.cash)return;
  CaptainApp.pushRequest({from:a,to:b,fare:(3+Math.random()*9|0)*1000,km:+(1+Math.random()*7).toFixed(1),min:3+Math.random()*9|0,pay,pickLL:jit(),dropLL:jit(),name:'زبون سريع',phone:'07700000000'})}
 function showReq(){
  const r=req;let left=20;lock=true;
@@ -356,7 +355,7 @@ const GOALS=[{id:'a',n:5,b:5000,t:'أكمل 5 رحلات اليوم'},{id:'b',n:
 function bonus(){const n=today().length,dk=new Date().toDateString();return '<h2>الحوافز</h2>'+GOALS.map(g=>{const ok=n>=g.n,cl=S.claimed.includes(g.id+dk);return `<div class="box"><div class="kv"><b>${g.t}</b><b style="color:var(--org)">+${fmt(g.b)}</b></div><div class="bar"><i style="width:${Math.min(100,n/g.n*100)}%"></i></div><div class="kv mut"><span>${Math.min(n,g.n)} / ${g.n}</span>${ok?`<button class="chip ${cl?'':'sel'}" data-c="${g.id}" ${cl?'disabled':''}>${cl?'تم الاستلام':'استلام'}</button>`:'<span>قيد التقدم</span>'}</div></div>`}).join('')}
 function more(){const tg=(k,l)=>`<div class="tg"><span>${l}</span><button class="sw ${S.set[k]?'on':''}" data-k="${k}" aria-label="${l}"></button></div>`;
  return `<div class="box" style="display:flex;gap:14px;align-items:center"><div class="av" style="width:60px;height:60px;font-size:28px">👤</div><div><b style="font-size:19px">${esc(S.profile.name)}</b><div class="mut">${esc(S.profile.phone)} · ⭐ 4.9</div></div></div>
- <div class="box">${tg('cash','قبول الدفع نقداً')}${tg('wallet','قبول الدفع بالمحفظة')}${tg('sound','تنبيه صوتي للطلبات')}${tg('autoStart','بدء الرحلة تلقائياً عند الوصول إلى الزبون')}</div><div class="box">${navRow()}</div>
+ <div class="box">${tg('cash','قبول الدفع نقداً')}${tg('sound','تنبيه صوتي للطلبات')}</div><div class="box">${navRow()}</div>
  <div class="box"><button class="mi" id="mSup"><span>🎧 الدعم والمساعدة</span><span>‹</span></button><button class="mi dis"><span>⚙️ اعدادات الحساب</span><span>‹</span></button><button class="mi" id="mExit" style="border:0"><span>🏠 العودة إلى الرئيسية</span><span>‹</span></button></div><div class="mut" style="text-align:center">سريع كابتن · إصدار 4.1.0<br>خرائط © مساهمو OpenStreetMap</div>`}
 function bind(p){const q=s=>$('#page '+s);
  if(p==='trips'&&q('#clr'))q('#clr').onclick=()=>{S.trips=[];save();draw();go('trips');toast('تم مسح السجل')};
@@ -379,7 +378,7 @@ function bindSet(root){root.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{S.
 function openNav(p){const la=p[0],lo=p[1],k=S.set.nav||'google';
  const U={google:'https://www.google.com/maps/dir/?api=1&destination='+la+','+lo+'&travelmode=driving',waze:'https://waze.com/ul?ll='+la+','+lo+'&navigate=yes',yandex:'yandexnavi://build_route_on_map?lat_to='+la+'&lon_to='+lo,apple:'https://maps.apple.com/?daddr='+la+','+lo+'&dirflg=d',geo:'geo:'+la+','+lo+'?q='+la+','+lo}[k];
  if(/^https/.test(U))window.open(U,'_blank','noopener');else location.href=U}
-$('#chSet').onclick=()=>modal(`<h2>إعدادات الرحلة</h2><div class="box" style="margin-top:8px">${tgl('cash','قبول الدفع نقداً')}${tgl('wallet','قبول الدفع بالمحفظة')}${tgl('sound','تنبيه صوتي للطلبات')}${tgl('autoStart','بدء الرحلة تلقائياً عند الوصول إلى الزبون')}</div>${navRow()}<button class="btn" id="sOk">تم</button>`,m=>{bindSet(m);m.querySelector('#sOk').onclick=closeM});
+$('#chSet').onclick=()=>modal(`<h2>إعدادات الرحلة</h2><div class="box" style="margin-top:8px">${tgl('cash','قبول الدفع نقداً')}${tgl('sound','تنبيه صوتي للطلبات')}</div>${navRow()}<button class="btn" id="sOk">تم</button>`,m=>{bindSet(m);m.querySelector('#sOk').onclick=closeM});
 
 
 /* شراء كارت الشحن */
@@ -413,19 +412,20 @@ function editTopup(id){
  <label class="fl" for="etx">رقم العملية</label><input id="etx" dir="ltr" inputmode="numeric" value="${esc(t.txn)}"><div class="err" id="etxE"></div>
  <label class="fl" for="erI">صورة وصل التحويل</label>
  <button type="button" class="up" id="erB"><img alt=""><span>📷 اختر صورة جديدة (اختياري)</span></button><input type="file" class="vh" id="erI" accept="image/*" tabindex="-1">
- <div class="mut" style="margin-top:6px">إن لم تختر صورة جديدة يبقى الوصل السابق.</div><div class="err" id="erE"></div>
+ <button type="button" class="chip" id="erX" style="display:none;margin-top:8px">🗑️ حذف الصورة</button>
+ <div class="mut" style="margin-top:6px">يمكنك إعادة الإرسال كما هو دون أي تعديل، أو تغيير رقم العملية و/أو الوصل. إن لم تختر صورة جديدة يبقى الوصل السابق.</div><div class="err" id="erE"></div>
  <div class="row" style="margin-top:14px"><button class="btn l" id="eC">إلغاء</button><button class="btn" id="eS">إعادة الإرسال</button></div>`,m=>{
   const tx=m.querySelector('#etx'),ri=m.querySelector('#erI'),sp=m.querySelector('#erB span');
   tx.oninput=()=>{const v=tx.value.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^0-9A-Za-z-]/g,'');if(tx.value!==v)tx.value=v};
   m.querySelector('#erB').onclick=()=>{ri.value='';ri.click()};
   ri.onchange=()=>{const f=ri.files[0];if(!f)return;sp.textContent='جارٍ تجهيز الصورة…';
-   shrink(f).then(u=>{rc=u;m.querySelector('#erB img').src=u;sp.textContent='تغيير الصورة';m.querySelector('#erE').textContent=''})
+   shrink(f).then(u=>{rc=u;m.querySelector('#erB img').src=u;sp.textContent='تغيير الصورة';m.querySelector('#erX').style.display='';m.querySelector('#erE').textContent=''})
    .catch(()=>{sp.textContent='📷 اختر صورة جديدة (اختياري)';m.querySelector('#erE').textContent='تعذر قراءة الصورة، جرّب صورة أخرى'})};
+  m.querySelector('#erX').onclick=()=>{rc=null;ri.value='';m.querySelector('#erB img').removeAttribute('src');sp.textContent='📷 اختر صورة جديدة (اختياري)';m.querySelector('#erX').style.display='none'};
   m.querySelector('#eC').onclick=closeM;
   m.querySelector('#eS').onclick=()=>{
    const v=tx.value.trim(),e1=v.length<4?'اكتب رقم العملية كما هو في رسالة التحويل':S.topups.some(x=>x.id!==id&&x.txn===v&&x.status!=='rejected')?'رقم العملية هذا مستخدم في طلب سابق':'';
    m.querySelector('#etxE').textContent=e1;if(e1)return;
-   if(v===t.txn&&!rc){m.querySelector('#erE').textContent='غيّر رقم العملية أو أرفق وصلاً جديداً';return}
    const b=m.querySelector('#eS');b.disabled=true;b.textContent='جارٍ الإرسال…';
    if(!Fb.ready){t.status='pending';t.note='';t.txn=v;save();closeM();rShop();return}
    Fb.resubmitTopup(id,v,rc,t.note).then(()=>{t.status='pending';t.note='';t.txn=v;save();closeM();rShop();toast('أُعيد إرسال الطلب للإدارة')})
@@ -545,7 +545,7 @@ function toggleOff(){S.online=false;S.onMs+=Date.now()-(S.since||Date.now());S.s
 const CaptainApp=window.CaptainApp={
  onExit(){toast('العودة إلى الصفحة الرئيسية')},
  setProfile(p){Object.assign(S.profile,p);save()},
- pushRequest(r){if(req||active||!gpsOn())return false;r.id=++rid;r.pickLL=r.pickLL||pos;r.dropLL=r.dropLL||(r.rideId?null:jit());if(r.rideId&&r.pickLL)r.min=Math.max(1,Math.round(dist(pos,r.pickLL)/500));req=r;showReq();return true}
+ pushRequest(r){if(req||active||!gpsOn())return false;if(r.pay==='المحفظة'||(r.pay==='نقداً'&&!S.set.cash))return true;r.id=++rid;r.pickLL=r.pickLL||pos;r.dropLL=r.dropLL||(r.rideId?null:jit());if(r.rideId&&r.pickLL)r.min=Math.max(1,Math.round(dist(pos,r.pickLL)/500));req=r;showReq();return true}
 };
 if(S.reg.status!=='approved'&&S.online){S.online=false;S.since=null;save()}
 regView();watchReg();watchShop();watchBal();
