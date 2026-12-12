@@ -1,5 +1,5 @@
 // غيّر رقم الإصدار عند كل تحديث للملفات ليحصل الكباتن على النسخة الجديدة
-const V = 'captain-v13';
+const V = 'captain-v14';
 const SHELL = ['./', './index.html', './manifest.json', './taxi-fast-icon-192.png', './taxi-fast-icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'];
