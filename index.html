@@ -151,7 +151,7 @@ window.Fb=(function(){
   const toReq=(id,r)=>({rideId:id,from:r.pickupAddress||'موقع الزبون',to:r.dropoffAddress||'الوجهة',
     fare:+r.fare||0,km:+r.distanceKm||'—',min:+r.etaMin||'—',pay:r.payment==='wallet'?'المحفظة':'نقداً',
     pickLL:r.pickupLat!=null?[+r.pickupLat,+r.pickupLng]:null,dropLL:r.dropoffLat!=null?[+r.dropoffLat,+r.dropoffLng]:null,
-    name:r.customerName||'زبون',phone:r.customerPhone||''});
+    name:r.customerName||'زبون',phone:r.customerPhone||'',disc:+r.discountAmount||0});
   addEventListener('pagehide',()=>{if(db&&cap)C('captains').doc(cap).update({online:false,lastSeen:Date.now()}).catch(noop)});
   const api={
     get live(){return !!db&&!!cap},
@@ -200,7 +200,9 @@ window.Fb=(function(){
       return (receipt?C('recharge_receipts').doc(id).set({img:receipt}):Promise.resolve())
         .then(()=>C('recharge_requests').doc(id).update({ref:String(ref),status:'pending',note:'',prevNote:String(prevNote||''),resubmits:FV.increment(1),resubmittedAt:Date.now()}))},
     watchTopups(id,cb){if(db)C('recharge_requests').where('capId','==',id).onSnapshot(s=>{const a=[];s.forEach(c=>a.push(Object.assign({},c.data(),{id:c.id})));cb(a)},noop)},
-    update(rideId,data){if(db&&rideId)C('rides').doc(rideId).update(data).catch(noop)}
+    update(rideId,data){if(db&&rideId)C('rides').doc(rideId).update(data).catch(noop)},
+    watchMsgs(rideId,cb){if(!db||!rideId)return()=>{};return C('rides').doc(rideId).collection('messages').orderBy('createdAt','asc').onSnapshot(s=>{const a=[];s.forEach(d=>a.push(d.data()));cb(a)},noop)},
+    sendMsg(rideId,text){if(db&&rideId&&text)return C('rides').doc(rideId).collection('messages').add({sender:'captain',text:String(text).slice(0,300),createdAt:Date.now()}).catch(noop)}
   };
   return api;
 })();
@@ -299,7 +301,7 @@ function spawn(){if(Fb.live)return;if(!S.online||!gpsOn()||active||req||$('#moda
 function showReq(){
  const r=req;let left=20;lock=true;
  const C=2*Math.PI*28;
- modal(`<div class="rq"><div class="ring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="none" stroke="#E2E8F0" stroke-width="6"/><circle id="rc" cx="32" cy="32" r="28" fill="none" stroke="#FF7A1A" stroke-width="6" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="0"/></svg><span id="rn">20</span></div><div style="flex:1"><div class="mut">طلب جديد · ${r.pay}</div><div class="fare">${fmt(r.fare)} <small style="font-size:15px">د.ع</small></div></div></div>
+ modal(`<div class="rq"><div class="ring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="none" stroke="#E2E8F0" stroke-width="6"/><circle id="rc" cx="32" cy="32" r="28" fill="none" stroke="#FF7A1A" stroke-width="6" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="0"/></svg><span id="rn">20</span></div><div style="flex:1"><div class="mut">طلب جديد · ${r.pay} · 👤 ${esc(r.name||'زبون')}</div>${r.disc?`<div class="mut" style="color:var(--org)">🎉 رحلة بخصم أول رحلة (-${fmt(r.disc)})</div>`:''}<div class="fare">${fmt(r.fare)} <small style="font-size:15px">د.ع</small></div></div></div>
  <div class="tl"><p>${esc(r.from)}<small>يبعد ${r.min} دقيقة</small></p><p>${esc(r.to)}<small>${r.km} كم</small></p></div>
  <div class="row"><button class="btn r" id="rj" style="flex:.6">رفض</button><button class="btn" id="ra">قبول الطلب</button></div>`,()=>{
   beep();
@@ -321,9 +323,10 @@ function draw(){
  $('#st').classList.toggle('on',S.online);$('#stTx').textContent=active?'في رحلة':S.online?'متصل · تستقبل الطلبات':'غير متصل';
  $('#chips').style.display=active?'none':'flex';$('#loc').style.bottom=active?'300px':'290px';
  drawDest();
- if(active){const r=active.r;$('#home').innerHTML=`<div class="card"><div class="rq"><div style="flex:1"><div class="mut">${LBL[active.step]} · ${r.pay}</div><div class="fare">${fmt(r.fare)} <small style="font-size:15px">د.ع</small></div></div><a href="tel:${r.phone}" class="btn l" style="width:52px;padding:14px 0;text-align:center;text-decoration:none">📞</a></div><div class="steps">${[0,1,2].map(i=>`<i class="${i<active.step?'d':''}"></i>`).join('')}</div><div class="mut" id="rt" style="margin:0 0 8px;font-weight:600;color:var(--org)"></div><div class="tl"><p>${esc(r.from)}</p><p>${esc(r.to)}</p></div><div class="row"><button class="btn l" id="tc" style="flex:.5">إلغاء</button><button class="btn l" id="tn" style="flex:.6">🧭 تنقل</button><button class="btn" id="tx">${STEPS[active.step]}</button></div></div>`;
+ if(active){const r=active.r;$('#home').innerHTML=`<div class="card"><div class="rq"><div style="flex:1"><div class="mut">${LBL[active.step]} · ${r.pay}</div><div class="fare">${fmt(r.fare)} <small style="font-size:15px">د.ع</small></div></div><div style="display:flex;gap:6px"><button class="btn l" id="tm" style="width:52px;padding:14px 0;text-align:center">💬</button>${r.phone?`<a href="tel:${String(r.phone).replace(/[^0-9+]/g,'')}" class="btn l" style="width:52px;padding:14px 0;text-align:center;text-decoration:none">📞</a>`:''}</div></div><div class="box" style="margin:0 0 8px"><div class="kv"><span>👤 الزبون</span><b>${esc(r.name||'زبون')}</b></div><div class="kv"><span>📞 الهاتف</span><b dir="ltr">${esc(r.phone||'—')}</b></div>${r.disc?`<div class="kv"><span>🎉 خصم أول رحلة</span><b>-${fmt(r.disc)}</b></div>`:''}</div><div class="steps">${[0,1,2].map(i=>`<i class="${i<active.step?'d':''}"></i>`).join('')}</div><div class="mut" id="rt" style="margin:0 0 8px;font-weight:600;color:var(--org)"></div><div class="tl"><p>${esc(r.from)}</p><p>${esc(r.to)}</p></div><div class="row"><button class="btn l" id="tc" style="flex:.5">إلغاء</button><button class="btn l" id="tn" style="flex:.6">🧭 تنقل</button><button class="btn" id="tx">${STEPS[active.step]}</button></div></div>`;
   $('#tx').onclick=()=>{if(active.step<2){active.step++;if(active.step===2)Fb.update(r.rideId,{startedAt:Date.now()});draw()}else finish()};
-  $('#tn').onclick=()=>{const p=active.step<1?r.pickLL:r.dropLL;if(!p)return toast('لا توجد إحداثيات لهذه الوجهة');openNav(p)};
+  $('#tm').onclick=()=>{let un=null;modal('<h2>💬 المحادثة مع الزبون</h2><div id="cm" style="height:230px;overflow:auto;background:#f3f4f6;border-radius:12px;padding:8px;margin:8px 0;color:#111"></div><div class="row"><input id="ci" maxlength="300" placeholder="اكتب رسالة" style="flex:1;padding:12px;border-radius:12px;border:1px solid #d1d5db;font:inherit"><button class="btn" id="cs" style="flex:.45">إرسال</button></div><button class="btn l" id="cx" style="margin-top:8px">إغلاق</button>',()=>{un=Fb.watchMsgs(r.rideId,a=>{const b=$('#cm');if(!b)return;b.innerHTML=a.map(m=>`<div style="text-align:${m.sender==='captain'?'left':'right'};margin:4px 0"><span style="display:inline-block;max-width:80%;padding:6px 10px;border-radius:12px;background:${m.sender==='captain'?'#f97316':'#fff'};color:${m.sender==='captain'?'#fff':'#111'}">${esc(m.text||'')}</span></div>`).join('');b.scrollTop=b.scrollHeight});const send=()=>{const i=$('#ci'),v=i.value.trim();if(!v)return;Fb.sendMsg(r.rideId,v);i.value=''};$('#cs').onclick=send;$('#ci').onkeydown=e=>{if(e.key==='Enter')send()};$('#cx').onclick=()=>{if(un)un();closeM()}})};
+ $('#tn').onclick=()=>{const p=active.step<1?r.pickLL:r.dropLL;if(!p)return toast('لا توجد إحداثيات لهذه الوجهة');openNav(p)};
   $('#tc').onclick=()=>{lock=true;modal('<h2>إلغاء الرحلة؟</h2><p class="mut">كثرة الإلغاء تؤثر على تقييمك.</p><div class="row"><button class="btn l" id="n">تراجع</button><button class="btn r" id="y">نعم، إلغاء</button></div>',()=>{$('#n').onclick=()=>{lock=false;closeM()};$('#y').onclick=()=>{lock=false;Fb.update(active.r.rideId,{status:'pending',captainId:null,acceptedAt:null});active=null;closeM();draw();toast('تم إلغاء الرحلة')}})};
   setRt();syncRoute();
   return}
