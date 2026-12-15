@@ -131,7 +131,7 @@ function start(){
 /* العرض */
 function render(){
   const pa=Object.values(APPS).filter(a=>a.status==='pending').length,pt=Object.values(TOPS).filter(t=>t.status==='pending').length;
-  $('#nav').innerHTML=[['apps','طلبات التسجيل',pa],['tops','طلبات الشحن',pt],['caps','الكباتن',0],['stats','📊 الإحصائيات',0],['trips','🚖 الرحلات',0],['rate','⭐ التقييمات',0],['ntf','🔔 الإشعارات',0]]
+  $('#nav').innerHTML=[['apps','طلبات التسجيل',pa],['tops','طلبات الشحن',pt],['caps','الكباتن',0],['stats','📊 الإحصائيات',0],['trips','🚖 الرحلات',0],['rate','⭐ التقييمات',0],['reqs','🧾 طلبات الحسابات',REQS.filter(r=>r.status==='pending').length],['ntf','🔔 الإشعارات',0]]
     .map(([k,l,n])=>`<button class="tab ${tab===k?'on':''}" data-t="${k}">${l}${n?`<b>${n}</b>`:''}</button>`).join('');
   const eb=Object.keys(ERR).length?`<div class="warn">تعذر قراءة: ${Object.entries(ERR).map(([k,v])=>k+' ['+v+']').join('، ')}. تأكد من نشر قواعد Firestore ومن بريد الأدمن فيها.</div>`:'';
   const dg=`<div class="mut" style="margin-top:14px;font-size:12px;text-align:center">تم تحميل: ${Object.keys(APPS).length} كابتن · ${Object.keys(TOPS).length} طلب شحن · v3</div>`;
@@ -261,7 +261,7 @@ function openCap(id){
 }
 
 /* ===== إضافات: الإحصائيات والرحلات والتقييمات والإشعارات والحظر ===== */
-let LOC={},RIDES=[],RATES=[],EVS=[],NTFS=[],MAP=null,MAPV=null;
+let REQS=[],LOC={},RIDES=[],RATES=[],EVS=[],NTFS=[],MAP=null,MAPV=null;
 const H10=36e5*10;
 const snapArr=(s,f)=>{const a=[];s.forEach(d=>a.push(Object.assign({id:d.id},d.data())));return f?f(a):a};
 function startExtra(){
@@ -270,6 +270,7 @@ function startExtra(){
   db.collection('rides').orderBy('createdAt','desc').limit(600).onSnapshot(s=>{RIDES=snapArr(s);render()},bad('rides'));
   db.collection('ratings').orderBy('createdAt','desc').limit(500).onSnapshot(s=>{RATES=snapArr(s);render()},bad('ratings'));
   db.collection('captain_events').orderBy('ts','desc').limit(2000).onSnapshot(s=>{EVS=snapArr(s);render()},bad('captain_events'));
+  db.collection('captain_requests').orderBy('createdAt','desc').limit(100).onSnapshot(s=>{REQS=snapArr(s);render()},bad('captain_requests'));
   db.collection('captain_notifications').orderBy('createdAt','desc').limit(50).onSnapshot(s=>{NTFS=snapArr(s);render()},bad('captain_notifications'));
 }
 const capIds=()=>Object.keys(RAW).filter(i=>['active','suspended'].includes(RAW[i].status));
@@ -282,7 +283,7 @@ function cst(id){
     rc:st.length,avg:st.length?st.reduce((s,r)=>s+(+r.stars),0)/st.length:0,cmp:rt.filter(r=>r.complaint).length}
 }
 const stars=n=>n?'⭐ '+n.toFixed(1):'—';
-function view(){return tab==='apps'?apps():tab==='tops'?tops():tab==='stats'?stats():tab==='trips'?trips():tab==='rate'?rate():tab==='ntf'?ntf():capsX()}
+function view(){return tab==='apps'?apps():tab==='tops'?tops():tab==='stats'?stats():tab==='trips'?trips():tab==='rate'?rate():tab==='reqs'?reqs():tab==='ntf'?ntf():capsX()}
 
 /* قائمة الكباتن مع العدادات */
 function capsX(){
@@ -384,8 +385,33 @@ function bindCapExtra(id){
     db.collection('captains').doc(id).update({status:'suspended',online:false,note:why,bannedAt:Date.now(),bannedBy:me.email}).then(()=>{close();toast('تم حظر الحساب')}).catch(()=>toast('تعذر الحفظ'))};
   if($('#cact'))$('#cact').onclick=()=>db.collection('captains').doc(id).update({status:'active',note:'',bannedAt:null,reviewedAt:Date.now(),reviewedBy:me.email}).then(()=>{close();toast('تم تفعيل الحساب')}).catch(()=>toast('تعذر الحفظ'));
 }
+
+/* طلبات تعديل وحذف الحسابات */
+const FLB={name:'الاسم',phone:'الهاتف',make:'نوع السيارة',year:'السنة',plate:'اللوحة'};
+function reqs(){
+  if(!REQS.length)return '<div class="empty">لا توجد طلبات</div>';
+  return '<div class="list">'+REQS.map(r=>{const cur=Object.assign({},RAW[r.capId]||{}),bal=(CAPS[r.capId]||{}).balance||0,del=r.type==='delete',pend=r.status==='pending';
+    const ch=Object.keys(r.changes||{}).map(k=>`<div class="kv"><span class="mut">${FLB[k]||esc(k)}</span><span><s class="mut">${esc(cur[k]==null?'—':cur[k])}</s> ← <b>${esc(r.changes[k])}</b></span></div>`).join('');
+    const img=(r.photo&&String(r.photo).startsWith('data:image/'))?`<div class="mut" style="margin-top:6px">صورة السيارة الجديدة:</div><img src="${esc(r.photo)}" style="max-width:100%;border-radius:12px;margin-top:4px">`:'';
+    return `<div class="it"><div class="kv"><b>${del?'🗑️ طلب حذف حساب':'✏️ طلب تعديل بيانات'}</b><span class="pill ${pend?'pending':r.status==='approved'?'approved':'rejected'}">${pend?'قيد المراجعة':r.status==='approved'?'تمت الموافقة':'مرفوض'}</span></div>
+    <div>${esc(r.name||cname(r.capId))} · <span dir="ltr">${esc(r.phone||'')}</span></div><div class="mut" dir="ltr" style="text-align:right">كود الحساب: ${esc(r.capId)}</div><div class="mut">${when(r.createdAt)}</div>
+    ${ch}${img}${r.reason?`<div class="mut">السبب: ${esc(r.reason)}</div>`:''}${del?`<div class="kv"><span class="mut">رصيد الكابتن الحالي</span><b style="color:${bal<0?'var(--red)':'var(--mint)'}">${fmt(bal)} د.ع</b></div><div class="mut">عند الموافقة يُغلق الحساب ويبقى الكود والرصيد محفوظين.</div>`:'<div class="mut">عند الموافقة يبقى كود الحساب والرصيد كما هما.</div>'}
+    ${r.adminNote?`<div class="mut">ملاحظة الإدارة: ${esc(r.adminNote)}</div>`:''}
+    ${pend?`<div class="row"><button class="btn k" data-x="rq-ok:${esc(r.id)}">موافقة</button><button class="btn l" data-x="rq-no:${esc(r.id)}">رفض</button></div>`:''}</div>`}).join('')+'</div>';
+}
+function rqAct(id,ok){
+  const r=REQS.find(x=>x.id===id);if(!r)return;
+  let note='';if(!ok){const a=prompt('سبب الرفض (يظهر للكابتن)');if(a===null)return;note=a}
+  const done=()=>db.collection('captain_requests').doc(id).update({status:ok?'approved':'rejected',adminNote:note,reviewedAt:Date.now(),reviewedBy:me.email});
+  if(!ok){done().then(()=>toast('تم رفض الطلب')).catch(()=>toast('تعذر الحفظ'));return}
+  if(!confirm(r.type==='delete'?'إغلاق حساب هذا الكابتن؟ سيبقى كود الحساب والرصيد محفوظين لديك.':'تطبيق هذه التعديلات على حساب الكابتن؟'))return;
+  const ref=db.collection('captains').doc(r.capId);let p;
+  if(r.type==='delete')p=ref.update({status:'closed',online:false,closedAt:Date.now(),closedReason:r.reason||'',closedBy:me.email});
+  else p=ref.update(Object.assign({},r.changes||{},{editedAt:Date.now()})).then(()=>r.photo?db.collection('captain_docs').doc(r.capId).set({car:r.photo},{merge:true}):null);
+  p.then(done).then(()=>toast('تم التنفيذ')).catch(()=>toast('تعذر التنفيذ، تحقق من الصلاحيات'));
+}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-x]');if(!b)return;const [k,v]=b.dataset.x.split(':');
-  if(k==='ntf-new')ntfDlg();else if(k==='rate')rateDlg(v)});
+  if(k==='ntf-new')ntfDlg();else if(k==='rate')rateDlg(v);else if(k==='rq-ok')rqAct(v,true);else if(k==='rq-no')rqAct(v,false)});
 </script>
 </body>
 </html>
