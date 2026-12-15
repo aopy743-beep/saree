@@ -54,6 +54,8 @@ main{max-width:1040px;margin:auto;padding:16px}
 .card{max-width:380px;margin:12vh auto;background:#fff;border-radius:20px;padding:22px}
 .card label{display:block;font-weight:600;font-size:14px;margin:12px 0 6px}
 </style>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>#nav{overflow-x:auto;white-space:nowrap}.tab{flex-shrink:0;white-space:nowrap}#db{max-height:92vh;overflow:auto}.sg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}.sc{background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px;text-align:center}.sc b{display:block;font-size:22px}.sc span{font-size:12px;color:var(--mut)}table.tb{width:100%;border-collapse:collapse;font-size:12px;background:#fff;border-radius:12px;overflow:hidden}table.tb th,table.tb td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:center}table.tb th{background:#F8FAFC;color:var(--mut)}textarea{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:12px;min-height:80px}select{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:12px;margin:4px 0}</style>
 </head>
 <body>
 <header id="hd" hidden><h1>لوحة الكباتن · تكسي سريع</h1><span id="who"></span><button class="btn l" id="out" style="padding:7px 12px">خروج</button></header>
@@ -63,6 +65,7 @@ main{max-width:1040px;margin:auto;padding:16px}
 <div id="zoom"><img alt=""></div>
 <div id="toast"></div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -113,6 +116,7 @@ function checkAdmin(u){
     $('#main').innerHTML=`<div class="card"><h2 style="margin-top:0">الحساب ليس أدمن</h2><p class="mut">البريد <b dir="ltr">${esc(u.email)}</b> غير مطابق لبريد الأدمن في قواعد Firestore (دالة isAdmin).</p><button class="btn l" onclick="auth.signOut()">خروج</button></div>`});
 }
 function start(){
+  window.__bad=n=>e=>{ERR[n]=(e&&e.code)||'error';render()};
   $('#hd').hidden=$('#nav').hidden=false;$('#who').textContent=me.email;$('#out').onclick=()=>auth.signOut();
   const bad=n=>e=>{ERR[n]=(e&&e.code)||'error';render()};
   db.collection('captains').onSnapshot(s=>{delete ERR.captains;APPS={};RAW={};s.forEach(d=>{const v=d.data();RAW[d.id]=v;
@@ -120,17 +124,18 @@ function start(){
       status:v.status==='active'?'approved':v.status==='suspended'?'rejected':(v.status||'pending'),submittedAt:v.submittedAt||0});
     CAPS[d.id]=Object.assign(CAPS[d.id]||{},{status:v.online?'online':'',lastUpdated:v.lastSeen})});render()},bad('captains'));
   db.collection('captain_wallets').onSnapshot(s=>{s.forEach(d=>{CAPS[d.id]=Object.assign(CAPS[d.id]||{},{balance:+d.data().balance||0})});render()},bad('captain_wallets'));
+  startExtra();
   db.collection('recharge_requests').onSnapshot(s=>{delete ERR.recharge_requests;TOPS={};s.forEach(d=>{const v=d.data(),card=!/^(ride|bonus)-/.test(v.ref||'');
     TOPS[d.id]={captainId:v.capId,name:v.name,phone:v.phone,p:card?v.amount:0,v:v.credit||v.amount,mn:v.method||'',txn:v.ref,status:['pending','approved','rejected'].includes(v.status)?v.status:'pending',note:v.note,prevNote:v.prevNote||'',resub:+v.resubmits||0,createdAt:v.createdAt||0}});render()},bad('recharge_requests'));
 }
 /* العرض */
 function render(){
   const pa=Object.values(APPS).filter(a=>a.status==='pending').length,pt=Object.values(TOPS).filter(t=>t.status==='pending').length;
-  $('#nav').innerHTML=[['apps','طلبات التسجيل',pa],['tops','طلبات الشحن',pt],['caps','الكباتن',0]]
+  $('#nav').innerHTML=[['apps','طلبات التسجيل',pa],['tops','طلبات الشحن',pt],['caps','الكباتن',0],['stats','📊 الإحصائيات',0],['trips','🚖 الرحلات',0],['rate','⭐ التقييمات',0],['ntf','🔔 الإشعارات',0]]
     .map(([k,l,n])=>`<button class="tab ${tab===k?'on':''}" data-t="${k}">${l}${n?`<b>${n}</b>`:''}</button>`).join('');
   const eb=Object.keys(ERR).length?`<div class="warn">تعذر قراءة: ${Object.entries(ERR).map(([k,v])=>k+' ['+v+']').join('، ')}. تأكد من نشر قواعد Firestore ومن بريد الأدمن فيها.</div>`:'';
   const dg=`<div class="mut" style="margin-top:14px;font-size:12px;text-align:center">تم تحميل: ${Object.keys(APPS).length} كابتن · ${Object.keys(TOPS).length} طلب شحن · v3</div>`;
-  $('#main').innerHTML=eb+(tab==='apps'?apps():tab==='tops'?tops():caps())+dg;
+  $('#main').innerHTML=eb+view()+dg;afterRender();
 }
 const filters=(L,src)=>`<div class="flt">${['pending','approved','rejected','all'].map(k=>{const n=k==='all'?Object.keys(src).length:Object.values(src).filter(x=>x.status===k).length;return `<button class="tab ${flt===k?'on':''}" data-f="${k}">${k==='all'?'الكل':L[k]} (${n})</button>`}).join('')}</div>`;
 const rows=(obj,f)=>Object.entries(obj).map(([id,v])=>Object.assign({id},v)).filter(f);
@@ -244,16 +249,143 @@ function openCap(id){
   <div class="kv"><span class="mut">السيارة</span><b>${esc(a.make)} ${esc(a.year)} · ${esc(a.plate)}</b></div>
   <div class="kv"><span class="mut">آخر ظهور</span><span>${when(c.lastUpdated)}</span></div>
   <div class="kv"><span class="mut">الرصيد</span><b class="big">${fmt(c.balance)} د.ع</b></div>
-  <div class="sec"><b>تعديل الرصيد يدوياً</b><div class="mut">اكتب المبلغ بالسالب للخصم، مثال: -5000</div>
+  ${capExtra(id)}<div class="sec"><b>تعديل الرصيد يدوياً</b><div class="mut">اكتب المبلغ بالسالب للخصم، مثال: -5000</div>
   <div class="row"><input id="am" type="number" inputmode="numeric" dir="ltr" placeholder="المبلغ" style="flex:1"><input id="rs" placeholder="السبب" style="flex:2"></div>
   <div class="row"><button class="btn k" id="ad">تطبيق</button><button class="btn l" id="x">إغلاق</button></div></div>`);
-  $('#x').onclick=close;
+  $('#x').onclick=close;bindCapExtra(id);
   $('#ad').onclick=()=>{const v=Math.round(+$('#am').value),r=$('#rs').value.trim();
     if(!v)return toast('اكتب المبلغ');if(!r)return toast('اكتب سبب التعديل');
     const b=db.batch();b.set(db.collection('captain_wallets').doc(id),{balance:FV.increment(v),updatedAt:new Date().toLocaleString('ar-IQ')},{merge:true});
     b.set(db.collection('captain_balance_log').doc(),{captainId:id,amount:v,reason:r,by:me.email,at:Date.now()});
     b.commit().then(()=>{close();toast('تم تعديل الرصيد')}).catch(()=>toast('تعذر الحفظ'))};
 }
+
+/* ===== إضافات: الإحصائيات والرحلات والتقييمات والإشعارات والحظر ===== */
+let LOC={},RIDES=[],RATES=[],EVS=[],NTFS=[],MAP=null,MAPV=null;
+const H10=36e5*10;
+const snapArr=(s,f)=>{const a=[];s.forEach(d=>a.push(Object.assign({id:d.id},d.data())));return f?f(a):a};
+function startExtra(){
+  const bad=window.__bad;
+  db.collection('captain_locations').onSnapshot(s=>{LOC={};s.forEach(d=>LOC[d.id]=d.data());render()},bad('captain_locations'));
+  db.collection('rides').orderBy('createdAt','desc').limit(600).onSnapshot(s=>{RIDES=snapArr(s);render()},bad('rides'));
+  db.collection('ratings').orderBy('createdAt','desc').limit(500).onSnapshot(s=>{RATES=snapArr(s);render()},bad('ratings'));
+  db.collection('captain_events').orderBy('ts','desc').limit(2000).onSnapshot(s=>{EVS=snapArr(s);render()},bad('captain_events'));
+  db.collection('captain_notifications').orderBy('createdAt','desc').limit(50).onSnapshot(s=>{NTFS=snapArr(s);render()},bad('captain_notifications'));
+}
+const capIds=()=>Object.keys(RAW).filter(i=>['active','suspended'].includes(RAW[i].status));
+const isAct=id=>!!RAW[id]&&RAW[id].online===true&&RAW[id].status==='active';
+const cname=id=>(APPS[id]&&APPS[id].name)||id;
+function cst(id){
+  const e=EVS.filter(x=>x.captainId===id),n=t=>e.filter(x=>x.type===t).length;
+  const rt=RATES.filter(r=>r.captainId===id),st=rt.filter(r=>+r.stars>0);
+  return {acc:n('accept'),can:n('cancel'),dec:n('decline'),tmo:n('timeout'),skip:n('decline')+n('timeout'),done:n('complete'),
+    rc:st.length,avg:st.length?st.reduce((s,r)=>s+(+r.stars),0)/st.length:0,cmp:rt.filter(r=>r.complaint).length}
+}
+const stars=n=>n?'⭐ '+n.toFixed(1):'—';
+function view(){return tab==='apps'?apps():tab==='tops'?tops():tab==='stats'?stats():tab==='trips'?trips():tab==='rate'?rate():tab==='ntf'?ntf():capsX()}
+
+/* قائمة الكباتن مع العدادات */
+function capsX(){
+  const ids=capIds().sort((a,b)=>isAct(b)-isAct(a));
+  if(!ids.length)return '<div class="empty">لا يوجد كباتن مقبولون بعد</div>';
+  return '<div class="list">'+ids.map(id=>{const a=APPS[id]||{},c=CAPS[id]||{},s=cst(id),ban=RAW[id].status==='suspended';
+    return `<button class="it" data-cap="${esc(id)}"><div class="kv"><b>${esc(a.name)}</b>${ban?'<span class="pill rejected">محظور</span>':`<span class="pill ${isAct(id)?'approved':'pending'}">${isAct(id)?'متصل':'غير متصل'}</span>`}</div>
+    <div class="mut" dir="ltr" style="text-align:right">${esc(a.phone)}</div>
+    <div class="mut" style="margin-top:4px">✅ قبل ${s.acc} · ✔️ أكمل ${s.done} · ↩️ ألغى ${s.can} · ⏭️ لم يقبل ${s.skip} · ${stars(s.avg)} · ⚠️ ${s.cmp}</div>
+    <div class="kv"><span class="mut">الرصيد</span><b style="color:${(c.balance||0)<0?'var(--red)':'var(--mint)'}">${fmt(c.balance)} د.ع</b></div></button>`}).join('')+'</div>';
+}
+
+/* الإحصائيات + الخريطة */
+function stats(){
+  const ids=capIds(),act=ids.filter(isAct),off=ids.filter(i=>!isAct(i)&&RAW[i].status==='active'),ban=ids.filter(i=>RAW[i].status==='suspended');
+  const pend=RIDES.filter(r=>r.status==='pending').length;
+  const row=id=>{const l=LOC[id];return `<div class="it"><div class="kv"><b>${esc(cname(id))}</b><span class="mut" dir="ltr">${esc((APPS[id]||{}).phone||'')}</span></div>
+    <div class="mut">${l?`آخر موقع: ${when(l.lastUpdated)} · <a href="https://www.google.com/maps?q=${l.lat},${l.lng}" target="_blank" rel="noopener" style="color:var(--org)">فتح في الخرائط</a>`:'لا يوجد موقع مسجّل'}</div></div>`};
+  return `<div class="sg"><div class="sc"><b style="color:var(--mint)">${act.length}</b><span>كباتن نشطون</span></div><div class="sc"><b>${off.length}</b><span>غير نشطين</span></div>
+  <div class="sc"><b style="color:var(--red)">${ban.length}</b><span>محظورون</span></div><div class="sc"><b style="color:var(--org)">${pend}</b><span>طلبات بانتظار كابتن</span></div></div>
+  <div class="card"><div class="kv"><b>خريطة الكباتن</b><span class="mut">🟢 نشط · ⚪ غير نشط (آخر موقع)</span></div><div id="cmap" style="height:340px;border-radius:12px;margin-top:8px"></div></div>
+  <div class="sec"><b>الكباتن النشطون (${act.length})</b>${act.map(row).join('')||'<div class="empty">لا يوجد كباتن نشطون الآن</div>'}</div>
+  <div class="sec"><b>غير النشطين (${off.length})</b>${off.map(row).join('')||'<div class="empty">—</div>'}</div>`;
+}
+function afterRender(){
+  if(MAP){try{MAPV={c:MAP.getCenter(),z:MAP.getZoom()};MAP.remove()}catch(e){}MAP=null}
+  const el=$('#cmap');if(tab!=='stats'||!el||!window.L)return;
+  MAP=L.map(el);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(MAP);
+  const pts=[];
+  capIds().forEach(id=>{const l=LOC[id];if(!l||l.lat==null)return;const a=isAct(id),ban=RAW[id].status==='suspended';pts.push([+l.lat,+l.lng]);
+    L.circleMarker([+l.lat,+l.lng],{radius:a?10:8,color:'#fff',weight:2,fillColor:a?'#10B981':ban?'#E11D48':'#94A3B8',fillOpacity:.95}).addTo(MAP)
+     .bindPopup(`<b>${esc(cname(id))}</b><br>${a?'نشط':ban?'محظور':'غير نشط'}<br>${when(l.lastUpdated)}`)});
+  if(MAPV)MAP.setView(MAPV.c,MAPV.z);else if(pts.length)MAP.fitBounds(pts,{padding:[30,30],maxZoom:15});else MAP.setView([33.3152,44.3661],11);
+  MAP.on('moveend',()=>{MAPV={c:MAP.getCenter(),z:MAP.getZoom()}});
+}
+
+/* ملخص الرحلات كل 10 ساعات */
+function trips(){
+  const now=Date.now();let rows='';
+  for(let k=0;k<8;k++){const to=now-k*H10,from=to-H10;
+    const r=RIDES.filter(x=>x.createdAt>=from&&x.createdAt<to),done=r.filter(x=>x.status==='completed').length,
+      cc=r.filter(x=>x.status==='cancelled'&&(x.cancelledBy||'customer')==='customer').length,co=r.filter(x=>x.status==='cancelled'&&x.cancelledBy&&x.cancelledBy!=='customer').length,
+      cap=EVS.filter(x=>x.type==='cancel'&&x.ts>=from&&x.ts<to).length;
+    const fm=t=>new Date(t).toLocaleString('ar-IQ',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
+    rows+=`<tr><td>${fm(from)}<br>→ ${fm(to)}</td><td><b>${r.length}</b></td><td style="color:var(--mint)">${done}</td><td style="color:var(--red)">${cc}${co?'+'+co:''}</td><td>${cap}</td></tr>`}
+  const lastC=RIDES.filter(x=>x.status==='cancelled').slice(0,12),lastK=EVS.filter(x=>x.type==='cancel').slice(0,12);
+  const li=(t,w,who,why)=>`<div class="it"><div class="kv"><b>${w}</b><span class="mut">${when(t)}</span></div><div class="mut">${who}${why?' · '+esc(why):''}</div></div>`;
+  return `<div class="card"><b>ملخص كل 10 ساعات</b><div class="mut" style="margin:4px 0 8px">آخر 80 ساعة · الأعمدة: الطلبات · المكتملة · ملغاة (من الزبون) · ألغاها الكابتن بعد قبولها</div>
+  <table class="tb"><tr><th>الفترة</th><th>الطلبات</th><th>مكتملة</th><th>ملغاة</th><th>ألغاها الكابتن</th></tr>${rows}</table></div>
+  <div class="sec"><b>آخر الإلغاءات</b>${lastC.map(x=>li(x.cancelledAt||x.createdAt,'ألغاها '+(x.cancelledBy==='customer'||!x.cancelledBy?'الزبون':esc(x.cancelledBy)),esc(x.customerName||'زبون'),x.cancelReason)).join('')}
+  ${lastK.map(x=>li(x.ts,'ألغاها الكابتن',esc(cname(x.captainId)),'')).join('')||''}${lastC.length+lastK.length?'':'<div class="empty">لا توجد إلغاءات</div>'}</div>`;
+}
+
+/* التقييمات والشكاوى */
+function rate(){
+  const ids=capIds().sort((a,b)=>cst(b).cmp-cst(a).cmp);
+  if(!ids.length)return '<div class="empty">لا يوجد كباتن</div>';
+  return '<div class="list">'+ids.map(id=>{const s=cst(id);return `<button class="it" data-x="rate:${esc(id)}"><div class="kv"><b>${esc(cname(id))}</b><b>${stars(s.avg)}</b></div>
+    <div class="mut">عدد التقييمات: ${s.rc} · <span style="color:${s.cmp?'var(--red)':'inherit'}">الشكاوى: ${s.cmp}</span></div></button>`}).join('')+'</div>';
+}
+function rateDlg(id){
+  const r=RATES.filter(x=>x.captainId===id),s=cst(id);
+  dlg(`<h2>${esc(cname(id))}</h2><div class="kv"><span class="mut">متوسط التقييم</span><b>${stars(s.avg)} (${s.rc})</b></div><div class="kv"><span class="mut">الشكاوى</span><b style="color:var(--red)">${s.cmp}</b></div>
+  <div class="sec">${r.slice(0,30).map(x=>`<div class="it"><div class="kv"><b>${'⭐'.repeat(+x.stars||0)||'—'}</b><span class="mut">${when(x.createdAt)}</span></div>
+   ${x.complaint?`<div style="color:var(--red);font-weight:800">⚠️ شكوى${x.complaintType?': '+esc(x.complaintType):''}</div>`:''}${x.note?`<div>${esc(x.note)}</div>`:''}<div class="mut" dir="ltr" style="text-align:right">${esc(x.customerPhone||'')}</div></div>`).join('')||'<div class="empty">لا توجد تقييمات</div>'}</div>
+  <div class="row"><button class="btn l" id="x">إغلاق</button></div>`);$('#x').onclick=close;
+}
+
+/* الإشعارات */
+function ntf(){
+  return `<button class="btn k" data-x="ntf-new" style="width:100%;margin-bottom:10px">✉️ إرسال إشعار جديد</button><div class="list">`+
+   (NTFS.map(n=>`<div class="it"><div class="kv"><b>${esc(n.title)}</b><span class="mut">${when(n.createdAt)}</span></div><div>${esc(n.body)}</div><div class="mut">إلى: ${n.to==='all'?'كل الكباتن':esc(cname(n.to))}</div></div>`).join('')||'<div class="empty">لم تُرسل إشعارات بعد</div>')+'</div>';
+}
+function ntfDlg(to){
+  const opts=capIds().filter(i=>RAW[i].status==='active').map(i=>`<option value="${esc(i)}" ${to===i?'selected':''}>${esc(cname(i))} · ${esc((APPS[i]||{}).phone||'')}</option>`).join('');
+  dlg(`<h2>إرسال إشعار للكباتن</h2><label class="mut">المستلم</label><select id="nto"><option value="all">كل الكباتن</option>${opts}</select>
+  <input id="nti" placeholder="عنوان الإشعار" maxlength="80"><textarea id="nbd" placeholder="نص الإشعار" maxlength="300"></textarea>
+  <div class="row"><button class="btn k" id="nsd">إرسال</button><button class="btn l" id="x">إلغاء</button></div>`);
+  $('#x').onclick=close;
+  $('#nsd').onclick=()=>{const ti=$('#nti').value.trim(),bd=$('#nbd').value.trim();if(!ti||!bd)return toast('اكتب العنوان والنص');
+    $('#nsd').disabled=true;db.collection('captain_notifications').add({to:$('#nto').value,title:ti,body:bd,createdAt:Date.now(),by:me.email}).then(()=>{close();toast('تم إرسال الإشعار')}).catch(()=>{$('#nsd').disabled=false;toast('تعذر الإرسال، تحقق من القواعد')})};
+}
+
+/* حظر وتفعيل + أداء الكابتن داخل نافذته */
+function capExtra(id){
+  const s=cst(id),ban=RAW[id]&&RAW[id].status==='suspended';
+  return `<div class="sec"><b>أداء الكابتن</b>
+  <div class="kv"><span class="mut">رحلات قبلها</span><b>${s.acc}</b></div><div class="kv"><span class="mut">رحلات أكملها</span><b>${s.done}</b></div>
+  <div class="kv"><span class="mut">رحلات ألغاها بعد قبولها</span><b style="color:var(--red)">${s.can}</b></div>
+  <div class="kv"><span class="mut">طلبات ضمن نطاقه لم يقبلها</span><b>${s.skip} <span class="mut">(رفض ${s.dec} · انتهى وقتها ${s.tmo})</span></b></div>
+  <div class="kv"><span class="mut">التقييم</span><b>${stars(s.avg)} (${s.rc})</b></div><div class="kv"><span class="mut">الشكاوى</span><b style="color:var(--red)">${s.cmp}</b></div>
+  <div class="row"><button class="btn l" id="cnt">✉️ إشعار لهذا الكابتن</button></div></div>
+  <div class="sec"><b>حالة الحساب: ${ban?'<span style="color:var(--red)">محظور</span>':'<span style="color:var(--mint)">مفعّل</span>'}</b>
+  ${ban?'<div class="row"><button class="btn k" id="cact">تفعيل الحساب</button></div>':'<input id="cbr" placeholder="سبب الحظر (يظهر للكابتن)"><div class="row"><button class="btn r" id="cban">حظر الحساب</button></div>'}</div>`;
+}
+function bindCapExtra(id){
+  $('#cnt').onclick=()=>ntfDlg(id);
+  if($('#cban'))$('#cban').onclick=()=>{const why=($('#cbr').value||'').trim()||'تم إيقاف حسابك من الإدارة';if(!confirm('حظر هذا الكابتن؟'))return;
+    db.collection('captains').doc(id).update({status:'suspended',online:false,note:why,bannedAt:Date.now(),bannedBy:me.email}).then(()=>{close();toast('تم حظر الحساب')}).catch(()=>toast('تعذر الحفظ'))};
+  if($('#cact'))$('#cact').onclick=()=>db.collection('captains').doc(id).update({status:'active',note:'',bannedAt:null,reviewedAt:Date.now(),reviewedBy:me.email}).then(()=>{close();toast('تم تفعيل الحساب')}).catch(()=>toast('تعذر الحفظ'));
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-x]');if(!b)return;const [k,v]=b.dataset.x.split(':');
+  if(k==='ntf-new')ntfDlg();else if(k==='rate')rateDlg(v)});
 </script>
 </body>
 </html>
