@@ -201,6 +201,8 @@ window.Fb=(function(){
     watchTopups(id,cb){if(db)C('recharge_requests').where('capId','==',id).onSnapshot(s=>{const a=[];s.forEach(c=>a.push(Object.assign({},c.data(),{id:c.id})));cb(a)},noop)},
     update(rideId,data){if(db&&rideId)C('rides').doc(rideId).update(data).catch(noop)},
     watchRide(rideId,cb){if(!db||!rideId)return()=>{};return C('rides').doc(rideId).onSnapshot(s=>cb(s.exists?s.data():null),noop)},
+    ev(id,type,rideId,extra){if(db&&id)C('captain_events').add(Object.assign({captainId:id,type:type,rideId:rideId||'',ts:Date.now()},extra||{})).catch(noop)},
+    watchNtf(cb){if(!db)return()=>{};return C('captain_notifications').orderBy('createdAt','desc').limit(20).onSnapshot(s=>{const a=[];s.forEach(d=>a.push(d.data()));cb(a)},noop)},
     watchMsgs(rideId,cb){if(!db||!rideId)return()=>{};return C('rides').doc(rideId).collection('messages').orderBy('createdAt','asc').onSnapshot(s=>{const a=[];s.forEach(d=>a.push(d.data()));cb(a)},noop)},
     sendMsg(rideId,text){if(db&&rideId&&text)return C('rides').doc(rideId).collection('messages').add({sender:'captain',text:String(text).slice(0,300),createdAt:Date.now()}).catch(noop)}
   };
@@ -219,7 +221,14 @@ let S=D;try{S=Object.assign({},D,JSON.parse(localStorage.getItem(KEY)||'{}'))}ca
 S.set=Object.assign({},D.set,S.set||{});S.set.wallet=false;S.set.autoStart=false;
 const capId=()=>'cap_'+String(S.profile.phone).replace(/\D/g,'');
 const carInfo=()=>{const d=(S.reg&&S.reg.d)||{};return{captainName:S.profile.name||d.name||'',captainPhone:S.profile.phone||d.phone||'',captainCar:[d.make,d.year].filter(Boolean).join(' '),carColor:S.profile.color||'',plateNumber:d.plate||''}};
-const snooze={};let rideWatch=null;const stopWatch=()=>{if(rideWatch){rideWatch();rideWatch=null}};
+const snooze={};let skipWhy='decline',ntfOn=false;let rideWatch=null;
+const showNtf=n=>{beep();toast(n.title||'إشعار من الإدارة');try{if('Notification' in window&&Notification.permission==='granted')new Notification(n.title||'سريع',{body:n.body||''})}catch(e){}
+ if(!lock&&!req)modal('<h2 style="text-align:center">🔔 '+esc(n.title||'إشعار من الإدارة')+'</h2><div class="box">'+esc(n.body||'')+'</div><button class="btn" id="nok">حسناً</button>',()=>{$('#nok').onclick=closeM})};
+const startNtf=()=>{if(ntfOn)return;if(!Fb.ready||!String(S.profile.phone||'').replace(/\D/g,'')){setTimeout(startNtf,4000);return}
+ ntfOn=true;const me=capId();if(S.lastNtf==null){S.lastNtf=Date.now();save()}
+ document.addEventListener('click',()=>{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission()},{once:true});
+ Fb.watchNtf(list=>{const seen=+S.lastNtf||0;let mx=seen;list.slice().reverse().forEach(n=>{if(!(n.createdAt>seen))return;if(n.to!=='all'&&n.to!==me)return;mx=Math.max(mx,n.createdAt);showNtf(n)});if(mx>seen){S.lastNtf=mx;save()}})};
+setTimeout(startNtf,3000);const stopWatch=()=>{if(rideWatch){rideWatch();rideWatch=null}};
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2300)};
 const beep=()=>{if(!S.set.sound)return;try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.frequency.value=880;g.gain.value=.2;o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.3)}catch(e){}};
@@ -307,16 +316,16 @@ function showReq(){
  <div class="tl"><p>${esc(r.from)}<small>يبعد ${r.min} دقيقة${r.dkm?' · '+r.dkm+' كم':''}</small></p><p>${esc(r.to)}<small>${r.km} كم</small></p></div>
  <div class="row"><button class="btn r" id="rj" style="flex:.6">رفض</button><button class="btn" id="ra">قبول الطلب</button></div>`,()=>{
   beep();
-  ct=setInterval(()=>{left--;$('#rn').textContent=left;$('#rc').style.strokeDashoffset=C*(1-left/50);if(left<=0){dismiss();toast('انتهى وقت الطلب')}},1000);
-  $('#rj').onclick=dismiss;$('#ra').onclick=()=>{const r0=req;dismiss(true);if(!r0.rideId)return start(r0);toast('جارٍ تأكيد الطلب…');Fb.accept(r0.rideId,capId(),carInfo()).then(ok=>ok?start(r0):toast('لم يعد الطلب متاحاً (قبله كابتن آخر أو ألغاه الزبون)')).catch(()=>toast('تعذر قبول الطلب، تحقق من الإنترنت'))}});
+  ct=setInterval(()=>{left--;$('#rn').textContent=left;$('#rc').style.strokeDashoffset=C*(1-left/50);if(left<=0){skipWhy='timeout';dismiss();toast('انتهى وقت الطلب')}},1000);
+  $('#rj').onclick=dismiss;$('#ra').onclick=()=>{const r0=req;dismiss(true);if(!r0.rideId)return start(r0);toast('جارٍ تأكيد الطلب…');Fb.accept(r0.rideId,capId(),carInfo()).then(ok=>{if(ok){Fb.ev(capId(),'accept',r0.rideId,{dist:+r0.dkm||0});start(r0)}else toast('لم يعد الطلب متاحاً (قبله كابتن آخر أو ألغاه الزبون)')}).catch(()=>toast('تعذر قبول الطلب، تحقق من الإنترنت'))}});
 }
-function dismiss(k){clearInterval(ct);lock=false;if(!k&&req&&req.rideId)snooze[req.rideId]=Date.now();if(!k)req=null;closeM();if(k)req=null}
+function dismiss(k){clearInterval(ct);lock=false;if(!k&&req&&req.rideId){snooze[req.rideId]=Date.now();if(skipWhy!=='gone')Fb.ev(capId(),skipWhy,req.rideId,{dist:+req.dkm||0});skipWhy='decline'}if(!k)req=null;closeM();if(k)req=null}
 function start(r){active={r,step:0};follow=true;lastRoute={t:0,from:null,key:''};draw();toast('تم قبول الطلب · اتبع المسار البرتقالي');stopWatch();if(r.rideId)rideWatch=Fb.watchRide(r.rideId,d=>{if(!active||active.r.rideId!==r.rideId)return;if(!d||d.status==='cancelled')customerCancelled(d)});if(!S.profile.color)setTimeout(()=>toast('أضف لون سيارتك من «المزيد» ليراه الزبون'),3000)}
 const STEPS=['وصلت إلى الزبون','بدء الرحلة','إنهاء الرحلة'],LBL=['بالطريق إلى الزبون','بانتظار الزبون','الرحلة جارية'];
 function customerCancelled(d){stopWatch();active=null;lock=false;draw();beep();try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(e){}
  try{if('Notification' in window&&Notification.permission==='granted')new Notification('ألغى الزبون الطلب')}catch(e){}
  modal('<h2 style="text-align:center">⚠️ ألغى الزبون الطلب</h2><div class="box"><div class="kv"><span>السبب</span><b>'+esc((d&&d.cancelReason)||'غير محدد')+'</b></div></div><button class="btn" id="cok">حسناً</button>',()=>{$('#cok').onclick=closeM})}
-function finish(){stopWatch();const r=active.r,fee=Math.round(r.fare*FEE);Fb.update(r.rideId,{status:'completed',completedAt:Date.now()});
+function finish(){stopWatch();const r=active.r,fee=Math.round(r.fare*FEE);Fb.ev(capId(),'complete',r.rideId);Fb.update(r.rideId,{status:'completed',completedAt:Date.now()});
  if(!Fb.ready)S.balance+=r.pay==='نقداً'?-fee:r.fare-fee;else if(r.pay==='نقداً')Fb.addBalance(capId(),-fee);else reqCredit(r.fare-fee,'أرباح رحلة بالمحفظة','ride-'+(r.rideId||Date.now()));S.trips.push({from:r.from,to:r.to,fare:r.fare,fee,pay:r.pay,ts:Date.now()});save();active=null;draw();
  lock=true;modal(`<h2 style="text-align:center">اكتملت الرحلة ✓</h2><div class="box"><div class="kv"><span>الأجرة</span><b>${fmt(r.fare)}</b></div><div class="kv"><span>عمولة التطبيق (12%)</span><b>-${fmt(fee)}</b></div><div class="kv"><span>صافي ربحك</span><b style="color:var(--mint)">${fmt(r.fare-fee)}</b></div></div>${r.pay==='نقداً'?'<div class="mut" style="text-align:center;margin-bottom:10px">استلم الأجرة نقداً من الزبون</div>':''}<button class="btn" id="ok">تم</button>`,()=>{$('#ok').onclick=()=>{lock=false;closeM()}})}
 
@@ -332,7 +341,7 @@ function draw(){
   $('#tx').onclick=()=>{if(active.step<2){active.step++;if(active.step===2)Fb.update(r.rideId,{startedAt:Date.now()});draw()}else finish()};
   $('#tm').onclick=()=>{let un=null;modal('<h2>💬 المحادثة مع الزبون</h2><div id="cm" style="height:230px;overflow:auto;background:#f3f4f6;border-radius:12px;padding:8px;margin:8px 0;color:#111"></div><div class="row"><input id="ci" maxlength="300" placeholder="اكتب رسالة" style="flex:1;padding:12px;border-radius:12px;border:1px solid #d1d5db;font:inherit"><button class="btn" id="cs" style="flex:.45">إرسال</button></div><button class="btn l" id="cx" style="margin-top:8px">إغلاق</button>',()=>{un=Fb.watchMsgs(r.rideId,a=>{const b=$('#cm');if(!b)return;b.innerHTML=a.map(m=>`<div style="text-align:${m.sender==='captain'?'left':'right'};margin:4px 0"><span style="display:inline-block;max-width:80%;padding:6px 10px;border-radius:12px;background:${m.sender==='captain'?'#f97316':'#fff'};color:${m.sender==='captain'?'#fff':'#111'}">${esc(m.text||'')}</span></div>`).join('');b.scrollTop=b.scrollHeight});const send=()=>{const i=$('#ci'),v=i.value.trim();if(!v)return;Fb.sendMsg(r.rideId,v);i.value=''};$('#cs').onclick=send;$('#ci').onkeydown=e=>{if(e.key==='Enter')send()};$('#cx').onclick=()=>{if(un)un();closeM()}})};
  $('#tn').onclick=()=>{const p=active.step<1?r.pickLL:r.dropLL;if(!p)return toast('لا توجد إحداثيات لهذه الوجهة');openNav(p)};
-  $('#tc').onclick=()=>{lock=true;modal('<h2>إلغاء الرحلة؟</h2><p class="mut">كثرة الإلغاء تؤثر على تقييمك.</p><div class="row"><button class="btn l" id="n">تراجع</button><button class="btn r" id="y">نعم، إلغاء</button></div>',()=>{$('#n').onclick=()=>{lock=false;closeM()};$('#y').onclick=()=>{lock=false;stopWatch();Fb.update(active.r.rideId,{status:'pending',captainId:null,acceptedAt:null});active=null;closeM();draw();toast('تم إلغاء الرحلة')}})};
+  $('#tc').onclick=()=>{lock=true;modal('<h2>إلغاء الرحلة؟</h2><p class="mut">كثرة الإلغاء تؤثر على تقييمك.</p><div class="row"><button class="btn l" id="n">تراجع</button><button class="btn r" id="y">نعم، إلغاء</button></div>',()=>{$('#n').onclick=()=>{lock=false;closeM()};$('#y').onclick=()=>{lock=false;stopWatch();Fb.ev(capId(),'cancel',active.r.rideId);Fb.update(active.r.rideId,{status:'pending',captainId:null,acceptedAt:null});active=null;closeM();draw();toast('تم إلغاء الرحلة')}})};
   setRt();syncRoute();
   return}
  $('#home').innerHTML=`<div class="card"><button id="go">${S.online?'إيقاف':'ابدأ'}</button><div class="stats"><div>${T.length}<small>رحلات</small></div><div>${fmt(earn)}<small>أرباح اليوم</small></div><div>${hrs}<small>ساعات</small></div></div></div>`;
@@ -553,7 +562,7 @@ function toggleOff(){S.online=false;S.onMs+=Date.now()-(S.since||Date.now());S.s
 const CaptainApp=window.CaptainApp={
  onExit(){toast('العودة إلى الصفحة الرئيسية')},
  setProfile(p){Object.assign(S.profile,p);save()},
- pick(list){if(!pos)return null;const R=(S.set.radius||3)*1000;let best=null,bd=1e12;for(const r of list){if(!r.pickLL)continue;if(r.pay==='المحفظة'||(r.pay==='نقداً'&&!S.set.cash))continue;if(snooze[r.rideId]&&Date.now()-snooze[r.rideId]<120000)continue;const d=dist(pos,r.pickLL);if(d<=R&&d<bd){bd=d;best=r}}return best}, cancelReq(id){if(req&&req.rideId===id){dismiss();toast('لم يعد الطلب متاحاً (أُلغي أو قُبل)')}}, pushRequest(r){if(req||active||!gpsOn())return false;if(r.pay==='المحفظة'||(r.pay==='نقداً'&&!S.set.cash))return true;r.id=++rid;r.pickLL=r.pickLL||pos;r.dropLL=r.dropLL||(r.rideId?null:jit());if(r.rideId&&r.pickLL){const dm=dist(pos,r.pickLL);r.min=Math.max(1,Math.round(dm/500));r.dkm=(dm/1000).toFixed(1)}req=r;showReq();return true}
+ pick(list){if(!pos)return null;const R=(S.set.radius||3)*1000;let best=null,bd=1e12;for(const r of list){if(!r.pickLL)continue;if(r.pay==='المحفظة'||(r.pay==='نقداً'&&!S.set.cash))continue;if(snooze[r.rideId]&&Date.now()-snooze[r.rideId]<120000)continue;const d=dist(pos,r.pickLL);if(d<=R&&d<bd){bd=d;best=r}}return best}, cancelReq(id){if(req&&req.rideId===id){skipWhy='gone';dismiss();toast('لم يعد الطلب متاحاً (أُلغي أو قُبل)')}}, pushRequest(r){if(req||active||!gpsOn())return false;if(r.pay==='المحفظة'||(r.pay==='نقداً'&&!S.set.cash))return true;r.id=++rid;r.pickLL=r.pickLL||pos;r.dropLL=r.dropLL||(r.rideId?null:jit());if(r.rideId&&r.pickLL){const dm=dist(pos,r.pickLL);r.min=Math.max(1,Math.round(dm/500));r.dkm=(dm/1000).toFixed(1)}req=r;showReq();return true}
 };
 if(S.reg.status!=='approved'&&S.online){S.online=false;S.since=null;save()}
 regView();watchReg();watchShop();watchBal();
