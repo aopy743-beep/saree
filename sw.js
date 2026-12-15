@@ -1,5 +1,5 @@
 // غيّر رقم الإصدار عند كل تحديث للملفات ليحصل الكباتن على النسخة الجديدة
-const V = 'captain-v21';
+const V = 'captain-v22';
 const SHELL = ['./', './index.html', './manifest.json', './taxi-fast-icon-192.png', './taxi-fast-icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'];
@@ -51,4 +51,12 @@ self.addEventListener('fetch', e => {
     }));
   }
   // Firebase والخرائط والخطوط تمر مباشرة دون تدخل
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) { if ('focus' in c) return c.focus(); }
+    return self.clients.openWindow('./');
+  }));
 });
