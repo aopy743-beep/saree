@@ -151,31 +151,27 @@ window.Fb=(function(){
   const toReq=(id,r)=>({rideId:id,from:r.pickupAddress||'موقع الزبون',to:r.dropoffAddress||'الوجهة',
     fare:+r.fare||0,km:+r.distanceKm||'—',min:+r.etaMin||'—',pay:r.payment==='wallet'?'المحفظة':'نقداً',
     pickLL:r.pickupLat!=null?[+r.pickupLat,+r.pickupLng]:null,dropLL:r.dropoffLat!=null?[+r.dropoffLat,+r.dropoffLng]:null,
-    name:r.customerName||'زبون',phone:r.customerPhone||'',disc:+r.discountAmount||0,ts:+r.createdAt||0});
+    name:r.customerName||'زبون',phone:r.customerPhone||'',disc:+r.discountAmount||0,ts:+r.createdAt||0,alive:+r.alive||0});
   addEventListener('pagehide',()=>{if(db&&cap)C('captains').doc(cap).update({online:false,lastSeen:Date.now()}).catch(noop)});
   const api={
     get live(){return !!db&&!!cap},
-    setOnline(on,id){
-      if(!db)return;
-      if(on){
+    setOnline(on,id){ try{if(window.CaptainApp&&CaptainApp.keep)CaptainApp.keep(on)}catch(e){} if(!db)return;if(on){
         cap=id;
         C('captains').doc(id).update({online:true,lastSeen:Date.now()}).catch(noop);
         if(unRides)unRides();
         unRides=C('rides').where('status','==','pending').onSnapshot(s=>s.docChanges().forEach(ch=>{
-          if(ch.type==='added'){if(!q.some(x=>x.rideId===ch.doc.id))q.push(toReq(ch.doc.id,ch.doc.data()))} else if(ch.type==='modified'){const n=toReq(ch.doc.id,ch.doc.data());q=q.map(x=>x.rideId===ch.doc.id?Object.assign(x,{fare:n.fare,disc:n.disc}):x)} else if(ch.type==='removed'){q=q.filter(r=>r.rideId!==ch.doc.id);if(window.CaptainApp&&CaptainApp.cancelReq)CaptainApp.cancelReq(ch.doc.id)}}),noop);
-        pump=setInterval(()=>{if(!q.length||document.querySelector('#modal.show')||!window.CaptainApp)return;const pk=CaptainApp.pick(q);if(pk)CaptainApp.pushRequest(pk)},1500);
-      }else{
+          if(ch.type==='added'){if(!q.some(x=>x.rideId===ch.doc.id))q.push(toReq(ch.doc.id,ch.doc.data()))} else if(ch.type==='modified'){const n=toReq(ch.doc.id,ch.doc.data());q=q.map(x=>x.rideId===ch.doc.id?Object.assign(x,{fare:n.fare,disc:n.disc,alive:n.alive}):x)} else if(ch.type==='removed'){q=q.filter(r=>r.rideId!==ch.doc.id);if(window.CaptainApp&&CaptainApp.cancelReq)CaptainApp.cancelReq(ch.doc.id)}}),noop);
+        pump=setInterval(()=>{if(window.__vf||!q.length||document.querySelector('#modal.show')||!window.CaptainApp)return;const pk=CaptainApp.pick(q);if(!pk)return;window.__vf=true;Fb.check(pk.rideId).then(ok=>{window.__vf=false;if(!ok){q=q.filter(x=>x!==pk);return}if(document.hidden&&CaptainApp.bgAlert)CaptainApp.bgAlert(pk);CaptainApp.pushRequest(pk)}).catch(()=>{window.__vf=false})},1500);}else{
         if(unRides){unRides();unRides=null}clearInterval(pump);q=[];
         if(cap){C('captains').doc(cap).update({online:false,lastSeen:Date.now()}).catch(noop)}
         cap=null;
       }
     },
     /* transaction: يقبل الطلب فقط إذا كان ما زال pending، فلا يأخذه كابتنان */
-    accept(rideId,id,info){
-      const ref=C('rides').doc(rideId);
+    check(rideId){return C('rides').doc(rideId).get({source:'server'}).then(s=>{if(!s.exists)return false;const d=s.data(),a=d.alive||d.createdAt||0;return d.status==='pending'&&a>0&&Date.now()-a<=180000})},
+    accept(rideId,id,info){const ref=C('rides').doc(rideId);
       return db.runTransaction(tx=>tx.get(ref).then(s=>{
-        if(!s.exists||s.data().status!=='pending')return false;
-        tx.update(ref,Object.assign({status:'accepted',captainId:id,acceptedAt:Date.now()},info||{}));return true}));
+        if(!s.exists)return false;const dd=s.data(),al=dd.alive||dd.createdAt||0;if(dd.status!=='pending'||(al&&Date.now()-al>300000))return false;tx.update(ref,Object.assign({status:'accepted',captainId:id,acceptedAt:Date.now()},info||{}));return true}));
     },
     loc(lat,lng){if(db&&cap)C('captain_locations').doc(cap).set({lat,lng,lastUpdated:Date.now()}).catch(noop)},
     get ready(){return !!db},
@@ -203,6 +199,8 @@ window.Fb=(function(){
     watchRide(rideId,cb){if(!db||!rideId)return()=>{};return C('rides').doc(rideId).onSnapshot(s=>cb(s.exists?s.data():null),noop)},
     ev(id,type,rideId,extra){if(db&&id)C('captain_events').add(Object.assign({captainId:id,type:type,rideId:rideId||'',ts:Date.now()},extra||{})).catch(noop)},
     watchNtf(cb){if(!db)return()=>{};return C('captain_notifications').orderBy('createdAt','desc').limit(20).onSnapshot(s=>{const a=[];s.forEach(d=>a.push(d.data()));cb(a)},noop)},
+    submitReq(o){if(!db)return Promise.reject();return C('captain_requests').add(o)},
+    watchReq(id,cb){if(!db)return;return C('captain_requests').where('capId','==',id).onSnapshot(s=>{const a=[];s.forEach(d=>a.push(Object.assign({id:d.id},d.data())));a.sort((x,y)=>y.createdAt-x.createdAt);cb(a)},noop)},
     watchMsgs(rideId,cb){if(!db||!rideId)return()=>{};return C('rides').doc(rideId).collection('messages').orderBy('createdAt','asc').onSnapshot(s=>{const a=[];s.forEach(d=>a.push(d.data()));cb(a)},noop)},
     sendMsg(rideId,text){if(db&&rideId&&text)return C('rides').doc(rideId).collection('messages').add({sender:'captain',text:String(text).slice(0,300),createdAt:Date.now()}).catch(noop)}
   };
@@ -219,9 +217,11 @@ const AREAS=['المنصور','الكرادة','الجادرية','الأعظم�
 const D={balance:57750,limit:-10000,online:false,onMs:0,trips:[],gov:null,dest:null,claimed:[],profile:{name:'',phone:'',color:''},reg:{status:'none',note:'',fix:[],d:{}},topups:[],set:{cash:true,wallet:true,sound:true,autoStart:true,nav:'google',radius:3}};
 let S=D;try{S=Object.assign({},D,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 S.set=Object.assign({},D.set,S.set||{});S.set.wallet=false;S.set.autoStart=false;
-const capId=()=>'cap_'+String(S.profile.phone).replace(/\D/g,'');
+const capId=()=>S.profile.cid||('cap_'+String(S.profile.phone).replace(/\D/g,''));try{if(!S.profile.cid&&String(S.profile.phone||'').replace(/\D/g,'')){S.profile.cid=capId();localStorage.setItem(KEY,JSON.stringify(S))}}catch(e){}
 const carInfo=()=>{const d=(S.reg&&S.reg.d)||{};return{captainName:S.profile.name||d.name||'',captainPhone:S.profile.phone||d.phone||'',captainCar:[d.make,d.year].filter(Boolean).join(' '),carColor:S.profile.color||'',plateNumber:d.plate||''}};
-const snooze={};let skipWhy='decline',ntfOn=false;let rideWatch=null;
+const snooze={},alerted={};let skipWhy='decline',ntfOn=false,accepting=false,KA=null,skipPop=false;
+const mkSil=()=>{const n=8000,b=new Uint8Array(44+n).fill(128),dv=new DataView(b.buffer),w=(o,s)=>{for(let i=0;i<s.length;i++)b[o+i]=s.charCodeAt(i)};w(0,'RIFF');dv.setUint32(4,36+n,true);w(8,'WAVEfmt ');dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,1,true);dv.setUint32(24,8000,true);dv.setUint32(28,8000,true);dv.setUint16(32,1,true);dv.setUint16(34,8,true);w(36,'data');dv.setUint32(40,n,true);return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))};
+const closedAccount=()=>{toast('تم حذف حسابك');try{if(S.online)toggleOff()}catch(e){}setTimeout(()=>{try{localStorage.removeItem(KEY)}catch(e){}location.reload()},1500)};let rideWatch=null;
 const showNtf=n=>{beep();toast(n.title||'إشعار من الإدارة');try{if('Notification' in window&&Notification.permission==='granted')new Notification(n.title||'سريع',{body:n.body||''})}catch(e){}
  if(!lock&&!req)modal('<h2 style="text-align:center">🔔 '+esc(n.title||'إشعار من الإدارة')+'</h2><div class="box">'+esc(n.body||'')+'</div><button class="btn" id="nok">حسناً</button>',()=>{$('#nok').onclick=closeM})};
 const startNtf=()=>{if(ntfOn)return;if(!Fb.ready||!String(S.profile.phone||'').replace(/\D/g,'')){setTimeout(startNtf,4000);return}
@@ -291,9 +291,7 @@ $('#chDest').onclick=()=>{if(S.dest){S.dest=null;save();drawDest();return toast(
 $('#loc').onclick=()=>{follow=true;if(gpsOn())map.setView(pos,16);else needGps()};
 
 /* نوافذ */
-const modal=(h,b)=>{$('#mb').innerHTML=h;$('#modal').classList.add('show');if(b)b($('#mb'))};
-const closeM=()=>$('#modal').classList.remove('show');
-$('#modal').onclick=e=>{if(e.target.id==='modal'&&!lock)closeM()};
+const modal=(h,b)=>{$('#mb').innerHTML=h;$('#modal').classList.add('show');if(!(history.state&&history.state.m)){try{history.pushState({m:1,p:curP},'')}catch(e){}}if(b)b($('#mb'))};const closeM=()=>{const m=$('#modal');if(!m.classList.contains('show'))return;m.classList.remove('show');if(history.state&&history.state.m){skipPop=true;history.back()}};$('#modal').onclick=e=>{if(e.target.id==='modal'&&!lock)closeM()};
 let lock=false;
 
 /* الحساب المالي */
@@ -317,10 +315,10 @@ function showReq(){
  <div class="row"><button class="btn r" id="rj" style="flex:.6">رفض</button><button class="btn" id="ra">قبول الطلب</button></div>`,()=>{
   beep();
   ct=setInterval(()=>{left--;$('#rn').textContent=left;$('#rc').style.strokeDashoffset=C*(1-left/50);if(left<=0){skipWhy='timeout';dismiss();toast('انتهى وقت الطلب')}},1000);
-  $('#rj').onclick=dismiss;$('#ra').onclick=()=>{const r0=req;dismiss(true);if(!r0.rideId)return start(r0);toast('جارٍ تأكيد الطلب…');Fb.accept(r0.rideId,capId(),carInfo()).then(ok=>{if(ok){Fb.ev(capId(),'accept',r0.rideId,{dist:+r0.dkm||0});start(r0)}else toast('لم يعد الطلب متاحاً (قبله كابتن آخر أو ألغاه الزبون)')}).catch(()=>toast('تعذر قبول الطلب، تحقق من الإنترنت'))}});
+  $('#rj').onclick=dismiss;$('#ra').onclick=()=>{const r0=req;dismiss(true);if(!r0.rideId)return start(r0);toast('جارٍ تأكيد الطلب…');accepting=true;Fb.accept(r0.rideId,capId(),carInfo()).then(ok=>{accepting=false;if(ok){Fb.ev(capId(),'accept',r0.rideId,{dist:+r0.dkm||0});start(r0)}else toast('لم يعد الطلب متاحاً (قبله كابتن آخر أو ألغاه الزبون)')}).catch(()=>{accepting=false;toast('تعذر قبول الطلب، تحقق من الإنترنت')})}});
 }
-function dismiss(k){clearInterval(ct);lock=false;if(!k&&req&&req.rideId){snooze[req.rideId]=Date.now();if(skipWhy!=='gone')Fb.ev(capId(),skipWhy,req.rideId,{dist:+req.dkm||0});skipWhy='decline'}if(!k)req=null;closeM();if(k)req=null}
-function start(r){active={r,step:0};follow=true;lastRoute={t:0,from:null,key:''};draw();toast('تم قبول الطلب · اتبع المسار البرتقالي');stopWatch();if(r.rideId)rideWatch=Fb.watchRide(r.rideId,d=>{if(!active||active.r.rideId!==r.rideId)return;if(!d||d.status==='cancelled')customerCancelled(d)});if(!S.profile.color)setTimeout(()=>toast('أضف لون سيارتك من «المزيد» ليراه الزبون'),3000)}
+function dismiss(k){clearInterval(ct);lock=false;if(!k&&req&&req.rideId){snooze[req.rideId]=Date.now();if(skipWhy!=='gone'){S.skip=S.skip||{};S.skip[req.rideId]=Date.now();save()}if(skipWhy!=='gone')Fb.ev(capId(),skipWhy,req.rideId,{dist:+req.dkm||0});skipWhy='decline'}if(!k)req=null;closeM();if(k)req=null}
+function start(r){if(req){skipWhy='gone';dismiss()}active={r,step:0};follow=true;lastRoute={t:0,from:null,key:''};draw();toast('تم قبول الطلب · اتبع المسار البرتقالي');stopWatch();if(r.rideId)rideWatch=Fb.watchRide(r.rideId,d=>{if(!active||active.r.rideId!==r.rideId)return;if(!d||d.status==='cancelled')customerCancelled(d)});if(!S.profile.color)setTimeout(()=>toast('أضف لون سيارتك من «المزيد» ليراه الزبون'),3000)}
 const STEPS=['وصلت إلى الزبون','بدء الرحلة','إنهاء الرحلة'],LBL=['بالطريق إلى الزبون','بانتظار الزبون','الرحلة جارية'];
 function customerCancelled(d){stopWatch();active=null;lock=false;draw();beep();try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(e){}
  try{if('Notification' in window&&Notification.permission==='granted')new Notification('ألغى الزبون الطلب')}catch(e){}
@@ -357,12 +355,17 @@ function toggle(){
 
 /* الصفحات */
 let curP='home';
-function go(p){
- curP=p;$$('.nb').forEach(b=>b.classList.toggle('act',b.dataset.p===p));pick=pick&&p==='home';
+function go(p,fp){if(!fp&&p!==curP){try{history.pushState({p:p},'')}catch(e){}}curP=p;$$('.nb').forEach(b=>b.classList.toggle('act',b.dataset.p===p));pick=pick&&p==='home';
  const pg=$('#page');if(p==='home'){pg.classList.remove('show');return}
  pg.classList.add('show');pg.scrollTop=0;pg.innerHTML=({trips,earn,bonus,more,shop}[p])();bind(p)}
 $$('.nb').forEach(b=>b.onclick=()=>go(b.dataset.p));
-function trips(){return '<h2>رحلاتي</h2>'+(S.trips.length?S.trips.slice().reverse().map(t=>`<div class="box"><div class="kv"><b>${esc(t.from)} ← ${esc(t.to)}</b><b style="color:var(--mint)">${fmt(net(t))}</b></div><div class="mut">${new Date(t.ts).toLocaleString('ar-IQ')} · ${t.pay}</div></div>`).join('')+'<button class="btn r" id="clr">مسح السجل</button>':'<div class="box mut" style="text-align:center;padding:36px">لا توجد رحلات بعد. اضغط «ابدأ» في الرئيسية لاستقبال الطلبات.</div>')}
+try{history.replaceState({p:'home',root:1},'');history.pushState({p:'home'},'')}catch(e){}
+let exitArm=false;
+addEventListener('popstate',e=>{if(skipPop){skipPop=false;return}
+ const m=$('#modal');if(m.classList.contains('show')){if(lock){try{history.pushState({m:1,p:curP},'')}catch(x){}return}m.classList.remove('show');return}
+ const st=e.state||{};
+ if(st.root){if(exitArm){history.back();return}exitArm=true;toast('اضغط رجوع مرة أخرى للخروج');try{history.pushState({p:'home'},'')}catch(x){}setTimeout(()=>{exitArm=false},2200);if(curP!=='home')go('home',true);return}
+ if(st.p&&st.p!==curP)go(st.p,true)});function trips(){return '<h2>رحلاتي</h2>'+(S.trips.length?S.trips.slice().reverse().map(t=>`<div class="box"><div class="kv"><b>${esc(t.from)} ← ${esc(t.to)}</b><b style="color:var(--mint)">${fmt(net(t))}</b></div><div class="mut">${new Date(t.ts).toLocaleString('ar-IQ')} · ${t.pay}</div></div>`).join('')+'<button class="btn r" id="clr">مسح السجل</button>':'<div class="box mut" style="text-align:center;padding:36px">لا توجد رحلات بعد. اضغط «ابدأ» في الرئيسية لاستقبال الطلبات.</div>')}
 function earn(){
  const days=[...Array(7)].map((_,i)=>{const d=new Date(Date.now()-(6-i)*DAY);return{l:d.toLocaleDateString('ar-IQ',{weekday:'short'}),v:S.trips.filter(t=>new Date(t.ts).toDateString()===d.toDateString()).reduce((a,t)=>a+net(t),0)}});
  const mx=Math.max(1,...days.map(d=>d.v)),wk=days.reduce((a,d)=>a+d.v,0),fees=S.trips.reduce((a,t)=>a+t.fee,0);
@@ -373,14 +376,39 @@ function bonus(){const n=today().length,dk=new Date().toDateString();return '<h2
 function more(){const tg=(k,l)=>`<div class="tg"><span>${l}</span><button class="sw ${S.set[k]?'on':''}" data-k="${k}" aria-label="${l}"></button></div>`;
  return `<div class="box" style="display:flex;gap:14px;align-items:center"><div class="av" style="width:60px;height:60px;font-size:28px">👤</div><div><b style="font-size:19px">${esc(S.profile.name)}</b><div class="mut">${esc(S.profile.phone)} · ⭐ 4.9</div></div></div>
  <div class="box">${tg('cash','قبول الدفع نقداً')}${tg('sound','تنبيه صوتي للطلبات')}</div><div class="box">${colRow()}${radRow()}${navRow()}</div>
- <div class="box"><button class="mi" id="mSup"><span>🎧 الدعم والمساعدة</span><span>‹</span></button><button class="mi dis"><span>⚙️ اعدادات الحساب</span><span>‹</span></button><button class="mi" id="mExit" style="border:0"><span>🏠 العودة إلى الرئيسية</span><span>‹</span></button></div><div class="mut" style="text-align:center">سريع كابتن · إصدار 4.1.0<br>خرائط © مساهمو OpenStreetMap</div>`}
+ <div class="box"><button class="mi" id="mSup"><span>🎧 الدعم والمساعدة</span><span>‹</span></button><button class="mi" id="mAcc"><span>⚙️ اعدادات الحساب</span><span>‹</span></button><button class="mi" id="mExit" style="border:0"><span>🏠 العودة إلى الرئيسية</span><span>‹</span></button></div><div class="mut" style="text-align:center">سريع كابتن · إصدار 4.1.0<br>خرائط © مساهمو OpenStreetMap</div>`}
 function bind(p){const q=s=>$('#page '+s);
  if(p==='trips'&&q('#clr'))q('#clr').onclick=()=>{S.trips=[];save();draw();go('trips');toast('تم مسح السجل')};
  if(p==='earn')q('#tp').onclick=()=>go('shop');
   if(p==='shop')bindShop();
  if(p==='bonus')$$('#page [data-c]').forEach(x=>x.onclick=()=>{const g=GOALS.find(z=>z.id===x.dataset.c);S.claimed.push(g.id+new Date().toDateString());if(Fb.ready)reqCredit(g.b,'حافز: '+g.t,'bonus-'+g.id+Date.now());else S.balance+=g.b;save();go('bonus');toast('أُضيف '+fmt(g.b)+' د.ع إلى رصيدك')});
  if(p==='more'){bindSet($('#page'));$$('#page .sw').forEach(s=>s.onclick=()=>{S.set[s.dataset.k]=!S.set[s.dataset.k];s.classList.toggle('on');save()});
-  q('#mSup').onclick=support;q('#mExit').onclick=()=>{go('home');CaptainApp.onExit()}}}
+  q('#mSup').onclick=support;q('#mAcc').onclick=accountPage;q('#mExit').onclick=()=>{go('home');CaptainApp.onExit()}}}
+let myReq=null,watchedReq=false;
+function watchMyReq(){if(watchedReq||!Fb.ready||!capId())return;watchedReq=true;Fb.watchReq(capId(),l=>{myReq=l[0]||null})}
+function accountPage(){watchMyReq();const d=S.reg.d||{},pend=myReq&&myReq.status==='pending';
+ modal(`<h2>⚙️ إعدادات الحساب</h2><div class="box"><div class="kv"><span class="mut">كود الحساب</span><b dir="ltr">${esc(capId())}</b></div><div class="kv"><span>👤 الاسم</span><b>${esc(S.profile.name)}</b></div><div class="kv"><span>📞 الهاتف</span><b dir="ltr">${esc(S.profile.phone)}</b></div><div class="kv"><span>🚗 السيارة</span><b>${esc([d.make,d.year].filter(Boolean).join(' ')||'—')}</b></div><div class="kv"><span>🔢 اللوحة</span><b>${esc(d.plate||'—')}</b></div><div class="kv"><span>🎨 اللون</span><b>${esc(S.profile.color||'—')}</b></div><div class="kv"><span>💰 رصيدك</span><b>${fmt(S.balance)} د.ع</b></div></div>
+ <div class="mut" style="margin:6px 0">رصيدك وكود حسابك محفوظان لدى الإدارة ولا يتغيران عند تعديل البيانات.</div>
+ ${myReq?`<div class="box"><div class="kv"><span>آخر طلب: ${myReq.type==='delete'?'حذف الحساب':'تعديل البيانات'}</span><b>${({pending:'قيد المراجعة',approved:'تمت الموافقة',rejected:'مرفوض'})[myReq.status]||esc(myReq.status)}</b></div>${myReq.adminNote?`<div class="mut">${esc(myReq.adminNote)}</div>`:''}</div>`:''}
+ <div class="row" style="flex-direction:column"><button class="btn k" id="aEd" ${pend?'disabled':''}>✏️ طلب تعديل الحساب</button><button class="btn" id="aDel" style="background:#FEE2E2;color:#B91C1C" ${pend?'disabled':''}>🗑️ طلب حذف الحساب</button><button class="btn l" id="aX">إغلاق</button></div>`,()=>{$('#aX').onclick=closeM;$('#aEd').onclick=editReq;$('#aDel').onclick=delReq})}
+function editReq(){const d=S.reg.d||{};
+ modal(`<h2>✏️ تعديل الحساب</h2><div class="mut" style="margin-bottom:6px">لا يُطبَّق التعديل فوراً، بل يُرسل للإدارة للموافقة. يبقى رصيدك وكود حسابك كما هما.</div>
+ <input id="eN" placeholder="الاسم" value="${esc(S.profile.name)}"><input id="eP" type="tel" dir="ltr" placeholder="رقم الهاتف" value="${esc(S.profile.phone)}"><input id="eM" placeholder="نوع السيارة" value="${esc(d.make||'')}"><input id="eY" placeholder="سنة الصنع" value="${esc(d.year||'')}"><input id="eL" placeholder="رقم اللوحة" value="${esc(d.plate||'')}">
+ <label class="mut">صورة السيارة الجديدة (اختياري)</label><input id="eF" type="file" accept="image/*">
+ <div class="row"><button class="btn k" id="eS">إرسال الطلب للإدارة</button><button class="btn l" id="eX">رجوع</button></div>`,()=>{$('#eX').onclick=accountPage;
+  $('#eS').onclick=async()=>{const b=$('#eS'),ch={},v=id=>$(id).value.trim(),dg=s=>String(s==null?'':s).replace(/\D/g,''),old={name:S.profile.name||'',phone:S.profile.phone||'',make:d.make||'',year:d.year||'',plate:d.plate||''},nw={name:v('#eN'),phone:v('#eP'),make:v('#eM'),year:v('#eY'),plate:v('#eL')};
+   if(!nw.name||dg(nw.phone).length<10)return toast('تحقق من الاسم ورقم الهاتف');
+   nw.phone=dg(nw.phone);
+   Object.keys(nw).forEach(k=>{const a=k==='phone'?dg(old[k]):String(old[k]);if(String(nw[k])!==a)ch[k]=nw[k]});
+   let photo='';const f=$('#eF').files[0];if(f){try{photo=await shrink(f)}catch(e){return toast('تعذر قراءة الصورة')}if(photo.length>700000)return toast('الصورة كبيرة، اختر صورة أصغر')}
+   if(!Object.keys(ch).length&&!photo)return toast('لم تغيّر أي بيانات');
+   b.disabled=true;b.textContent='جارٍ الإرسال…';
+   Fb.submitReq({capId:capId(),type:'edit',name:S.profile.name||'',phone:S.profile.phone||'',changes:ch,photo:photo,reason:'',status:'pending',createdAt:Date.now()}).then(()=>{toast('تم إرسال طلبك إلى الإدارة');closeM()}).catch(()=>{b.disabled=false;b.textContent='إرسال الطلب للإدارة';toast('تعذر الإرسال، تحقق من الإنترنت')})}})}
+function delReq(){
+ modal(`<h2>🗑️ طلب حذف الحساب</h2><div class="mut" style="margin-bottom:6px">لن يُحذف حسابك فوراً. تراجع الإدارة الطلب وتسوّي رصيدك ثم تُغلق الحساب، ويبقى كود حسابك وسجل رصيدك محفوظين لديها.</div>
+ <textarea id="dR" placeholder="سبب الحذف (اختياري)" maxlength="300" style="width:100%;min-height:80px;font:inherit;padding:10px;border-radius:12px;border:1px solid #ddd"></textarea>
+ <div class="row"><button class="btn" id="dS" style="background:#FEE2E2;color:#B91C1C">إرسال طلب الحذف</button><button class="btn l" id="dX">رجوع</button></div>`,()=>{$('#dX').onclick=accountPage;
+  $('#dS').onclick=()=>{const b=$('#dS');b.disabled=true;Fb.submitReq({capId:capId(),type:'delete',name:S.profile.name||'',phone:S.profile.phone||'',changes:{},photo:'',reason:$('#dR').value.trim().slice(0,300),status:'pending',createdAt:Date.now()}).then(()=>{toast('تم إرسال طلب الحذف إلى الإدارة');closeM()}).catch(()=>{b.disabled=false;toast('تعذر الإرسال')})}})}
 function support(){modal(`<h2>الدعم</h2><div class="row" style="flex-direction:column"><a class="btn k" style="text-align:center;text-decoration:none" href="tel:07700000000">📞 اتصال بالدعم</a><a class="btn" style="text-align:center;text-decoration:none;background:var(--mint)" target="_blank" rel="noopener" href="https://wa.me/9647700000000">💬 واتساب</a></div><div class="box" style="margin:14px 0 0;background:var(--bg)"><b>الإبلاغ عن مشكلة</b><textarea id="hp" rows="3" style="margin:8px 0" placeholder="اشرح المشكلة…"></textarea><button class="btn k" id="hs">إرسال</button></div>`,()=>{$('#hs').onclick=()=>{if(!$('#hp').value.trim())return toast('اكتب وصف المشكلة');closeM();toast('تم إرسال البلاغ')}})}
 
 /* المحافظات والإعدادات من الرئيسية */
@@ -543,15 +571,15 @@ function submitReg(){
  F.forEach(k=>{const x=getF(k),m=V[k](x||'');showF(k,m);if(m!==true&&!bad)bad=k;d[k]=k==='phone'?'+964'+x:x});
  if(bad){rq(`[data-f="${bad}"]`).scrollIntoView({behavior:'smooth',block:'center'});return toast('راجع الحقول المؤشرة بالأحمر')}
  const b=rq('#rs');b.disabled=true;b.textContent='جارٍ الإرسال…';
- S.reg.d=d;S.profile={name:d.name,phone:d.phone};
- const done=()=>{S.reg.status='pending';S.reg.note='';S.reg.fix=[];save();regView();watchReg();toast('تم إرسال طلبك إلى الإدارة')};
+ S.reg.d=d;S.profile=Object.assign({},S.profile,{name:d.name,phone:d.phone});S.profile.cid=S.profile.cid||capId();const done=()=>{S.reg.status='pending';S.reg.note='';S.reg.fix=[];save();regView();watchReg();toast('تم إرسال طلبك إلى الإدارة')};
  if(!Fb.ready){done();setTimeout(()=>{S.reg.status='approved';save();regView();toast('وضع تجريبي: تمت الموافقة تلقائياً')},4000);return}
  Fb.submitApp(capId(),d).then(done).catch(e=>{b.disabled=false;b.textContent='إرسال الطلب';toast('تعذر الإرسال ['+((e&&e.code)||'?')+']')});
 }
 let watching=false;
 function watchReg(){if(watching||!Fb.ready||S.reg.status==='none')return;watching=true;
- Fb.watchApp(capId(),v=>{const R=S.reg;if(v.status===R.status&&(v.note||'')===R.note)return;
-  R.status=v.status;R.note=v.note||'';R.fix=v.fix||[];
+ Fb.watchApp(capId(),v=>{const R=S.reg;let chg=false;R.d=R.d||{};['name','phone','make','year','plate'].forEach(k=>{if(v[k]!=null&&String(v[k])!==String(R.d[k]==null?'':R.d[k])){R.d[k]=v[k];if(k==='name'||k==='phone')S.profile[k]=v[k];chg=true}});if(chg){save();if($('#page').classList.contains('show'))go(curP,true)}
+ if(v.status==='closed'){closedAccount();return}
+ if(v.status===R.status&&(v.note||'')===R.note)return;R.status=v.status;R.note=v.note||'';R.fix=v.fix||[];
   if(R.status!=='approved'&&S.online)toggleOff();
   save();regView();draw();
   if(R.status==='approved')watchBal();
@@ -562,7 +590,9 @@ function toggleOff(){S.online=false;S.onMs+=Date.now()-(S.since||Date.now());S.s
 const CaptainApp=window.CaptainApp={
  onExit(){toast('العودة إلى الصفحة الرئيسية')},
  setProfile(p){Object.assign(S.profile,p);save()},
- pick(list){if(!pos)return null;const R=(S.set.radius||3)*1000;let best=null,bd=1e12;for(const r of list){if(!r.pickLL)continue;if(r.pay==='المحفظة'||(r.pay==='نقداً'&&!S.set.cash))continue;if(snooze[r.rideId]&&Date.now()-snooze[r.rideId]<120000)continue;const d=dist(pos,r.pickLL);if(d<=R&&d<bd){bd=d;best=r}}return best}, cancelReq(id){if(req&&req.rideId===id){skipWhy='gone';dismiss();toast('لم يعد الطلب متاحاً (أُلغي أو قُبل)')}}, pushRequest(r){if(req||active||!gpsOn())return false;if(r.pay==='المحفظة'||(r.pay==='نقداً'&&!S.set.cash))return true;r.id=++rid;r.pickLL=r.pickLL||pos;r.dropLL=r.dropLL||(r.rideId?null:jit());if(r.rideId&&r.pickLL){const dm=dist(pos,r.pickLL);r.min=Math.max(1,Math.round(dm/500));r.dkm=(dm/1000).toFixed(1)}req=r;showReq();return true}
+ bgAlert(r){if(alerted[r.rideId]||S.set.sound===false)return;alerted[r.rideId]=1;if(!('Notification' in window)||Notification.permission!=='granted')return;const km=(r.pickLL&&pos)?(dist(pos,r.pickLL)/1000).toFixed(1):'';const o={body:fmt(r.fare)+' د.ع'+(km?' · يبعد '+km+' كم':''),tag:'req-'+r.rideId,renotify:true,requireInteraction:true,vibrate:[400,200,400,200,800],icon:'taxi-fast-icon-192.png',data:{rideId:r.rideId}};try{if(navigator.serviceWorker&&navigator.serviceWorker.ready)navigator.serviceWorker.ready.then(g=>g.showNotification('🚖 طلب جديد',o));else new Notification('🚖 طلب جديد',o)}catch(e){}},
+    keep(on){try{if(on){if('Notification' in window&&Notification.permission==='default')Notification.requestPermission();if(!KA){KA=new Audio(mkSil());KA.loop=true;KA.volume=.05}KA.play().catch(()=>{})}else if(KA)KA.pause()}catch(e){}},
+    pick(list){if(!pos)return null;const R=(S.set.radius||3)*1000;let best=null,bd=1e12;for(const r of list){if(!r.pickLL)continue;if(r.pay==='المحفظة'||(r.pay==='نقداً'&&!S.set.cash))continue;if(S.skip&&S.skip[r.rideId])continue;{const a=r.alive||r.ts;if(!a||Date.now()-a>180000)continue}const d=dist(pos,r.pickLL);if(d<=R&&d<bd){bd=d;best=r}}return best}, cancelReq(id){if(req&&req.rideId===id){skipWhy='gone';dismiss();toast('لم يعد الطلب متاحاً (أُلغي أو قُبل)')}}, pushRequest(r){if(req||active||accepting||!gpsOn())return false;if(r.pay==='المحفظة'||(r.pay==='نقداً'&&!S.set.cash))return true;r.id=++rid;r.pickLL=r.pickLL||pos;r.dropLL=r.dropLL||(r.rideId?null:jit());if(r.rideId&&r.pickLL){const dm=dist(pos,r.pickLL);r.min=Math.max(1,Math.round(dm/500));r.dkm=(dm/1000).toFixed(1)}req=r;showReq();return true}
 };
 if(S.reg.status!=='approved'&&S.online){S.online=false;S.since=null;save()}
 regView();watchReg();watchShop();watchBal();
@@ -574,3 +604,4 @@ if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWor
 </script>
 </body>
 </html>
+
