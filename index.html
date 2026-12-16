@@ -428,14 +428,14 @@ $('#chSet').onclick=()=>modal(`<h2>إعدادات الرحلة</h2><div class="b
 
 /* شراء كارت الشحن */
 /* v: الرصيد الذي يُضاف، p: السعر الذي يدفعه الكابتن */
-const CARDS=[{v:10000,p:10000},{v:26000,p:25000},{v:53000,p:50000},{v:108000,p:100000}];
+const CARDS=[{v:6000,p:5000},{v:11500,p:10000},{v:17000,p:15000},{v:27500,p:25000}];
 /* حسابات المالك لاستلام المبالغ: ضع أرقامك الحقيقية */
 const PAY=[{k:'zain',n:'زين كاش',acc:'07XX XXX XXXX',who:'اسم صاحب الحساب'},{k:'qi',n:'كي كارد',acc:'XXXX XXXX XXXX XXXX',who:'اسم صاحب الحساب'},{k:'fast',n:'فاست باي',acc:'07XX XXX XXXX',who:'اسم صاحب الحساب'},{k:'asia',n:'آسيا حوالة',acc:'07XX XXX XXXX',who:'اسم صاحب الحساب'}];
 const TST={pending:'قيد المراجعة',approved:'تم الشحن',rejected:'مرفوض'};
 let SH={c:null,m:null,rc:null,tx:''};
 function shop(){const c=CARDS[SH.c],m=PAY.find(x=>x.k===SH.m);
  return `<h2>شحن الرصيد</h2>
- <div class="box"><div class="kv"><span>رصيدك الحالي</span><b style="color:${S.balance<0?'var(--red)':'var(--mint)'}">${fmt(S.balance)} د.ع</b></div><div class="mut">يُخصم من رصيدك 12% عمولة عن كل رحلة.</div></div>
+ <div class="box"><div class="kv"><span>رصيدك الحالي</span><b style="color:${S.balance<0?'var(--red)':'var(--mint)'}">${fmt(S.balance)} د.ع</b></div></div>
  <div class="fl">١. اختر فئة الكارت</div>
  <div class="cards">${CARDS.map((x,i)=>`<button class="kc ${SH.c===i?'sel':''}" data-card="${i}">${x.v>x.p?`<i>+${fmt(x.v-x.p)} هدية</i>`:''}<small>كارت</small><b>${fmt(x.p/1000)} ألف</b><span>رصيد ${fmt(x.v)} د.ع</span><em>السعر ${fmt(x.p)} د.ع</em></button>`).join('')}</div>
  <div class="fl">٢. طريقة الدفع</div>
@@ -604,4 +604,3 @@ if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWor
 </script>
 </body>
 </html>
-
