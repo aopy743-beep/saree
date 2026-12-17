@@ -274,7 +274,7 @@ function startExtra(){
   db.collection('captain_notifications').orderBy('createdAt','desc').limit(50).onSnapshot(s=>{NTFS=snapArr(s);render()},bad('captain_notifications'));
 }
 const capIds=()=>Object.keys(RAW).filter(i=>['active','suspended'].includes(RAW[i].status));
-const isAct=id=>!!RAW[id]&&RAW[id].online===true&&RAW[id].status==='active';
+const isAct=id=>!!RAW[id]&&RAW[id].online===true&&RAW[id].status==='active'&&(!RAW[id].lastSeen||Date.now()-RAW[id].lastSeen<300000);
 const cname=id=>(APPS[id]&&APPS[id].name)||id;
 function cst(id){
   const e=EVS.filter(x=>x.captainId===id),n=t=>e.filter(x=>x.type===t).length;
