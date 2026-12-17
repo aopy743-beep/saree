@@ -168,6 +168,7 @@ window.Fb=(function(){
       }
     },
     /* transaction: يقبل الطلب فقط إذا كان ما زال pending، فلا يأخذه كابتنان */
+    ping(id){if(db&&id)C('captains').doc(id).update({online:true,lastSeen:Date.now()}).catch(noop)},
     check(rideId){return C('rides').doc(rideId).get({source:'server'}).then(s=>{if(!s.exists)return false;const d=s.data(),a=d.alive||d.createdAt||0;return d.status==='pending'&&a>0&&Date.now()-a<=180000})},
     accept(rideId,id,info){const ref=C('rides').doc(rideId);
       return db.runTransaction(tx=>tx.get(ref).then(s=>{
@@ -218,11 +219,12 @@ const D={balance:57750,limit:-10000,online:false,onMs:0,trips:[],gov:null,dest:n
 let S=D;try{S=Object.assign({},D,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 S.set=Object.assign({},D.set,S.set||{});S.set.wallet=false;S.set.autoStart=false;
 const capId=()=>S.profile.cid||('cap_'+String(S.profile.phone).replace(/\D/g,''));try{if(!S.profile.cid&&String(S.profile.phone||'').replace(/\D/g,'')){S.profile.cid=capId();localStorage.setItem(KEY,JSON.stringify(S))}}catch(e){}
+const tryAccept=(r0,n)=>Fb.accept(r0.rideId,capId(),carInfo()).catch(e=>n>0?new Promise(res=>setTimeout(res,700)).then(()=>tryAccept(r0,n-1)):Promise.reject(e));
 const carInfo=()=>{const d=(S.reg&&S.reg.d)||{};return{captainName:S.profile.name||d.name||'',captainPhone:S.profile.phone||d.phone||'',captainCar:[d.make,d.year].filter(Boolean).join(' '),carColor:S.profile.color||'',plateNumber:d.plate||''}};
 const fd=m=>m<950?Math.max(50,Math.round(m/50)*50)+' م':(m/1000).toFixed(1)+' كم';
 const snooze={},alerted={};let skipWhy='decline',ntfOn=false,accepting=false,KA=null,skipPop=false;
 const mkSil=()=>{const n=8000,b=new Uint8Array(44+n).fill(128),dv=new DataView(b.buffer),w=(o,s)=>{for(let i=0;i<s.length;i++)b[o+i]=s.charCodeAt(i)};w(0,'RIFF');dv.setUint32(4,36+n,true);w(8,'WAVEfmt ');dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,1,true);dv.setUint32(24,8000,true);dv.setUint32(28,8000,true);dv.setUint16(32,1,true);dv.setUint16(34,8,true);w(36,'data');dv.setUint32(40,n,true);return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))};
-const closedAccount=()=>{toast('تم حذف حسابك');try{if(S.online)toggleOff()}catch(e){}setTimeout(()=>{try{localStorage.removeItem(KEY)}catch(e){}location.reload()},1500)};let rideWatch=null;
+const closedAccount=()=>{S.want=false;toast('تم حذف حسابك');try{if(S.online)toggleOff()}catch(e){}setTimeout(()=>{try{localStorage.removeItem(KEY)}catch(e){}location.reload()},1500)};let rideWatch=null;
 const showNtf=n=>{beep();toast(n.title||'إشعار من الإدارة');try{if('Notification' in window&&Notification.permission==='granted')new Notification(n.title||'سريع',{body:n.body||''})}catch(e){}
  if(!lock&&!req)modal('<h2 style="text-align:center">🔔 '+esc(n.title||'إشعار من الإدارة')+'</h2><div class="box">'+esc(n.body||'')+'</div><button class="btn" id="nok">حسناً</button>',()=>{$('#nok').onclick=closeM})};
 const startNtf=()=>{if(ntfOn)return;if(!Fb.ready||!String(S.profile.phone||'').replace(/\D/g,'')){setTimeout(startNtf,4000);return}
@@ -316,7 +318,7 @@ function showReq(){
  <div class="row"><button class="btn r" id="rj" style="flex:.6">رفض</button><button class="btn" id="ra">قبول الطلب</button></div>`,()=>{
   beep();
   ct=setInterval(()=>{left--;$('#rn').textContent=left;$('#rc').style.strokeDashoffset=C*(1-left/50);if(left<=0){skipWhy='timeout';dismiss();toast('انتهى وقت الطلب')}},1000);
-  $('#rj').onclick=dismiss;$('#ra').onclick=()=>{const r0=req;dismiss(true);if(!r0.rideId)return start(r0);toast('جارٍ تأكيد الطلب…');accepting=true;Fb.accept(r0.rideId,capId(),carInfo()).then(ok=>{accepting=false;if(ok){Fb.ev(capId(),'accept',r0.rideId,{dist:+r0.dkm||0});start(r0)}else toast('لم يعد الطلب متاحاً (قبله كابتن آخر أو ألغاه الزبون)')}).catch(()=>{accepting=false;toast('تعذر قبول الطلب، تحقق من الإنترنت')})}});
+  $('#rj').onclick=dismiss;$('#ra').onclick=()=>{const r0=req;dismiss(true);if(!r0.rideId)return start(r0);toast('جارٍ تأكيد الطلب…');accepting=true;tryAccept(r0,1).then(ok=>{accepting=false;if(ok){Fb.ev(capId(),'accept',r0.rideId,{dist:+r0.dkm||0});start(r0)}else toast('لم يعد الطلب متاحاً (قبله كابتن آخر أو ألغاه الزبون)')}).catch(()=>{accepting=false;toast('تعذر قبول الطلب، تحقق من الإنترنت')})}});
 }
 function dismiss(k){clearInterval(ct);lock=false;if(!k&&req&&req.rideId){snooze[req.rideId]=Date.now();if(skipWhy!=='gone'){S.skip=S.skip||{};S.skip[req.rideId]=Date.now();save()}if(skipWhy!=='gone')Fb.ev(capId(),skipWhy,req.rideId,{dist:+req.dkm||0});skipWhy='decline'}if(!k)req=null;closeM();if(k)req=null}
 function start(r){if(req){skipWhy='gone';dismiss()}active={r,step:0};follow=true;lastRoute={t:0,from:null,key:''};draw();toast('تم قبول الطلب · اتبع المسار البرتقالي');stopWatch();if(r.rideId)rideWatch=Fb.watchRide(r.rideId,d=>{if(!active||active.r.rideId!==r.rideId)return;if(!d||d.status==='cancelled')customerCancelled(d)});if(!S.profile.color)setTimeout(()=>toast('أضف لون سيارتك من «المزيد» ليراه الزبون'),3000)}
@@ -350,7 +352,7 @@ function toggle(){
  if(S.reg.status!=='approved'){regView();return toast('أكمل التسجيل أولاً لاستقبال الرحلات')}
  if(!S.online&&S.balance<=S.limit){go('shop');return toast('رصيدك تحت الحد، اشترِ كارت شحن أولاً')};
  if(!S.online&&!gpsOn())return needGps();
- S.online=!S.online;if(S.online)S.since=Date.now();else{S.onMs+=Date.now()-S.since;S.since=null}save();
+ S.online=!S.online;S.want=S.online;if(S.online)S.since=Date.now();else{S.onMs+=Date.now()-S.since;S.since=null}save();
  Fb.setOnline(S.online,capId());clearInterval(spawnT);if(S.online)spawnT=setInterval(spawn,10000);else{req=null}
  draw();toast(S.online?'أنت متصل الآن':'أنت غير متصل')}
 
@@ -581,8 +583,7 @@ function watchReg(){if(watching||!Fb.ready||S.reg.status==='none')return;watchin
  Fb.watchApp(capId(),v=>{const R=S.reg;let chg=false;R.d=R.d||{};['name','phone','make','year','plate'].forEach(k=>{if(v[k]!=null&&String(v[k])!==String(R.d[k]==null?'':R.d[k])){R.d[k]=v[k];if(k==='name'||k==='phone')S.profile[k]=v[k];chg=true}});if(chg){save();if($('#page').classList.contains('show'))go(curP,true)}
  if(v.status==='closed'){closedAccount();return}
  if(v.status===R.status&&(v.note||'')===R.note)return;R.status=v.status;R.note=v.note||'';R.fix=v.fix||[];
-  if(R.status!=='approved'&&S.online)toggleOff();
-  save();regView();draw();
+  if(R.status!=='approved'){S.want=false;if(S.online)toggleOff()}save();regView();draw();
   if(R.status==='approved')watchBal();
   if(R.status==='approved')toast('تمت الموافقة على طلبك، يمكنك البدء الآن 🎉');else if(R.status==='rejected')toast('طلبك يحتاج إلى تعديل')})}
 function toggleOff(){S.online=false;S.onMs+=Date.now()-(S.since||Date.now());S.since=null;clearInterval(spawnT);Fb.setOnline(false,capId())}
@@ -598,12 +599,16 @@ const CaptainApp=window.CaptainApp={
 };
 if(S.reg.status!=='approved'&&S.online){S.online=false;S.since=null;save()}
 regView();watchReg();watchShop();watchBal();
-draw();setTimeout(()=>toast(Fb.ready?'متصل بـ Firebase · v6':'وضع تجريبي: Firebase لم يُحمَّل'),1500);startGPS();if(S.online){Fb.setOnline(true,capId());S.since=Date.now();spawnT=setInterval(spawn,10000)}
-})();
+draw();setTimeout(()=>toast(Fb.ready?'متصل بـ Firebase · v6':'وضع تجريبي: Firebase لم يُحمَّل'),1500);if(S.want==null)S.want=S.online;
+ if(S.want&&!S.online&&S.reg.status==='approved'&&S.balance>S.limit){S.online=true}
+ startGPS();if(S.online){Fb.setOnline(true,capId());S.since=Date.now();spawnT=setInterval(spawn,10000)}
+ // يبقى الاتصال قائماً حتى يطفئه الكابتن بنفسه: إن انطفأ لأي سبب آخر يُستأنف تلقائياً
+ setInterval(()=>{if(S.want&&!S.online&&S.reg.status==='approved'&&S.balance>S.limit){S.online=true;S.since=Date.now();save();Fb.setOnline(true,capId());draw()}},4000);
+ setInterval(()=>{if(S.online&&Fb.ready)Fb.ping(capId())},60000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.online&&Fb.ready)Fb.ping(capId())});})();
 </script>
 <script>
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(e=>console.warn('SW:',e)));
 </script>
 </body>
 </html>
-
