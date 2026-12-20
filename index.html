@@ -237,14 +237,14 @@ let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show
 const beep=()=>{if(!S.set.sound)return;try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.frequency.value=880;g.gain.value=.2;o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.3)}catch(e){}};
 
 /* الخريطة */
-const map=L.map('map',{zoomControl:false,attributionControl:false}).setView([33.3152,44.3661],15);
-L.tileLayer('https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=d5877ff0b4974f3f84ccabaf4a4496c8',{maxZoom:19,attribution:'© Geoapify © OpenStreetMap'}).addTo(map);
+const map=L.map('map',{zoomControl:false,attributionControl:false,maxZoom:17}).setView([33.3152,44.3661],15);
+L.tileLayer('https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=d5877ff0b4974f3f84ccabaf4a4496c8',{maxZoom:17,attribution:'© Geoapify © OpenStreetMap'}).addTo(map);
 let pos=[33.3152,44.3661],pick=false,dmk=null;
 const me=L.marker(pos,{icon:L.divIcon({className:'',html:'<div style="font-size:30px;filter:drop-shadow(0 2px 3px #0006)">🚕</div>',iconSize:[34,34],iconAnchor:[17,17]})}).addTo(map);
 /* ===== GPS: تتبع حي للموقع ===== */
 const dist=(a,b)=>{const R=6371e3,t=x=>x*Math.PI/180,dl=t(b[0]-a[0]),dn=t(b[1]-a[1]),h=Math.sin(dl/2)**2+Math.cos(t(a[0]))*Math.cos(t(b[0]))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
 const acc=L.circle(pos,{radius:30,color:'#2563EB',weight:1,fillColor:'#2563EB',fillOpacity:.08,interactive:false}).addTo(map);
-let lastFix=0,gpsErr='',wid=null,firstFix=true,follow=true,lastPush=0;const T0=Date.now();
+let lastFix=0,gpsErr='',wid=null,firstFix=true,follow=false,lastPush=0;const T0=Date.now();
 const gpsOn=()=>Date.now()-lastFix<30000;
 map.on('dragstart',()=>{follow=false});
 function gotFix(p){lastFix=Date.now();gpsErr='';pos=[p.coords.latitude,p.coords.longitude];me.setLatLng(pos);acc.setLatLng(pos).setRadius(Math.min(p.coords.accuracy||30,150));
@@ -321,7 +321,7 @@ function showReq(){
   $('#rj').onclick=dismiss;$('#ra').onclick=()=>{const r0=req;dismiss(true);if(!r0.rideId)return start(r0);toast('جارٍ تأكيد الطلب…');accepting=true;tryAccept(r0,1).then(ok=>{accepting=false;if(ok){Fb.ev(capId(),'accept',r0.rideId,{dist:+r0.dkm||0});start(r0)}else toast('لم يعد الطلب متاحاً (قبله كابتن آخر أو ألغاه الزبون)')}).catch(()=>{accepting=false;toast('تعذر قبول الطلب، تحقق من الإنترنت')})}});
 }
 function dismiss(k){clearInterval(ct);lock=false;if(!k&&req&&req.rideId){snooze[req.rideId]=Date.now();if(skipWhy!=='gone'){S.skip=S.skip||{};S.skip[req.rideId]=Date.now();save()}if(skipWhy!=='gone')Fb.ev(capId(),skipWhy,req.rideId,{dist:+req.dkm||0});skipWhy='decline'}if(!k)req=null;closeM();if(k)req=null}
-function start(r){if(req){skipWhy='gone';dismiss()}active={r,step:0};follow=true;lastRoute={t:0,from:null,key:''};draw();toast('تم قبول الطلب · اتبع المسار البرتقالي');stopWatch();if(r.rideId)rideWatch=Fb.watchRide(r.rideId,d=>{if(!active||active.r.rideId!==r.rideId)return;if(!d||d.status==='cancelled')customerCancelled(d)});if(!S.profile.color)setTimeout(()=>toast('أضف لون سيارتك من «المزيد» ليراه الزبون'),3000)}
+function start(r){if(req){skipWhy='gone';dismiss()}active={r,step:0};lastRoute={t:0,from:null,key:''};draw();toast('تم قبول الطلب · اتبع المسار البرتقالي');stopWatch();if(r.rideId)rideWatch=Fb.watchRide(r.rideId,d=>{if(!active||active.r.rideId!==r.rideId)return;if(!d||d.status==='cancelled')customerCancelled(d)});if(!S.profile.color)setTimeout(()=>toast('أضف لون سيارتك من «المزيد» ليراه الزبون'),3000)}
 const STEPS=['وصلت إلى الزبون','بدء الرحلة','إنهاء الرحلة'],LBL=['بالطريق إلى الزبون','بانتظار الزبون','الرحلة جارية'];
 function customerCancelled(d){stopWatch();active=null;lock=false;draw();beep();try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(e){}
  try{if('Notification' in window&&Notification.permission==='granted')new Notification('ألغى الزبون الطلب')}catch(e){}
