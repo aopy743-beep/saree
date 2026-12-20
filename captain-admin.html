@@ -311,7 +311,7 @@ function stats(){
 function afterRender(){
   if(MAP){try{MAPV={c:MAP.getCenter(),z:MAP.getZoom()};MAP.remove()}catch(e){}MAP=null}
   const el=$('#cmap');if(tab!=='stats'||!el||!window.L)return;
-  MAP=L.map(el);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(MAP);
+  MAP=L.map(el);L.tileLayer('https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=d5877ff0b4974f3f84ccabaf4a4496c8',{maxZoom:19,attribution:'© Geoapify © OpenStreetMap'}).addTo(MAP);
   const pts=[];
   capIds().forEach(id=>{const l=LOC[id];if(!l||l.lat==null)return;const a=isAct(id),ban=RAW[id].status==='suspended';pts.push([+l.lat,+l.lng]);
     L.circleMarker([+l.lat,+l.lng],{radius:a?10:8,color:'#fff',weight:2,fillColor:a?'#10B981':ban?'#E11D48':'#94A3B8',fillOpacity:.95}).addTo(MAP)
