@@ -238,7 +238,7 @@ const beep=()=>{if(!S.set.sound)return;try{const c=new(window.AudioContext||wind
 
 /* الخريطة */
 const map=L.map('map',{zoomControl:false,attributionControl:false}).setView([33.3152,44.3661],15);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+L.tileLayer('https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=d5877ff0b4974f3f84ccabaf4a4496c8',{maxZoom:19,attribution:'© Geoapify © OpenStreetMap'}).addTo(map);
 let pos=[33.3152,44.3661],pick=false,dmk=null;
 const me=L.marker(pos,{icon:L.divIcon({className:'',html:'<div style="font-size:30px;filter:drop-shadow(0 2px 3px #0006)">🚕</div>',iconSize:[34,34],iconAnchor:[17,17]})}).addTo(map);
 /* ===== GPS: تتبع حي للموقع ===== */
