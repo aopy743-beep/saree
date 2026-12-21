@@ -168,7 +168,6 @@ window.Fb=(function(){
       }
     },
     /* transaction: يقبل الطلب فقط إذا كان ما زال pending، فلا يأخذه كابتنان */
-    watchInc(cb){if(!db)return;return C('captain_incentives').where('active','==',true).onSnapshot(s=>{const a=[];s.forEach(d=>a.push(Object.assign({id:d.id},d.data())));cb(a)},noop)},
     ping(id){if(db&&id)C('captains').doc(id).update({online:true,lastSeen:Date.now()}).catch(noop)},
     check(rideId){return C('rides').doc(rideId).get({source:'server'}).then(s=>{if(!s.exists)return false;const d=s.data(),a=d.alive||d.createdAt||0;return d.status==='pending'&&a>0&&Date.now()-a<=180000})},
     accept(rideId,id,info){const ref=C('rides').doc(rideId);
@@ -238,14 +237,14 @@ let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show
 const beep=()=>{if(!S.set.sound)return;try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.frequency.value=880;g.gain.value=.2;o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.3)}catch(e){}};
 
 /* الخريطة */
-const map=L.map('map',{zoomControl:false,attributionControl:false}).setView([33.3152,44.3661],15);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+const map=L.map('map',{zoomControl:false,attributionControl:false,maxZoom:17}).setView([33.3152,44.3661],15);
+L.tileLayer('https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=d5877ff0b4974f3f84ccabaf4a4496c8',{maxZoom:17,attribution:'© Geoapify © OpenStreetMap'}).addTo(map);
 let pos=[33.3152,44.3661],pick=false,dmk=null;
 const me=L.marker(pos,{icon:L.divIcon({className:'',html:'<div style="font-size:30px;filter:drop-shadow(0 2px 3px #0006)">🚕</div>',iconSize:[34,34],iconAnchor:[17,17]})}).addTo(map);
 /* ===== GPS: تتبع حي للموقع ===== */
 const dist=(a,b)=>{const R=6371e3,t=x=>x*Math.PI/180,dl=t(b[0]-a[0]),dn=t(b[1]-a[1]),h=Math.sin(dl/2)**2+Math.cos(t(a[0]))*Math.cos(t(b[0]))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
 const acc=L.circle(pos,{radius:30,color:'#2563EB',weight:1,fillColor:'#2563EB',fillOpacity:.08,interactive:false}).addTo(map);
-let lastFix=0,gpsErr='',wid=null,firstFix=true,follow=true,lastPush=0;const T0=Date.now();
+let lastFix=0,gpsErr='',wid=null,firstFix=true,follow=false,lastPush=0;const T0=Date.now();
 const gpsOn=()=>Date.now()-lastFix<30000;
 map.on('dragstart',()=>{follow=false});
 function gotFix(p){lastFix=Date.now();gpsErr='';pos=[p.coords.latitude,p.coords.longitude];me.setLatLng(pos);acc.setLatLng(pos).setRadius(Math.min(p.coords.accuracy||30,150));
@@ -322,7 +321,7 @@ function showReq(){
   $('#rj').onclick=dismiss;$('#ra').onclick=()=>{const r0=req;dismiss(true);if(!r0.rideId)return start(r0);toast('جارٍ تأكيد الطلب…');accepting=true;tryAccept(r0,1).then(ok=>{accepting=false;if(ok){Fb.ev(capId(),'accept',r0.rideId,{dist:+r0.dkm||0});start(r0)}else toast('لم يعد الطلب متاحاً (قبله كابتن آخر أو ألغاه الزبون)')}).catch(()=>{accepting=false;toast('تعذر قبول الطلب، تحقق من الإنترنت')})}});
 }
 function dismiss(k){clearInterval(ct);lock=false;if(!k&&req&&req.rideId){snooze[req.rideId]=Date.now();if(skipWhy!=='gone'){S.skip=S.skip||{};S.skip[req.rideId]=Date.now();save()}if(skipWhy!=='gone')Fb.ev(capId(),skipWhy,req.rideId,{dist:+req.dkm||0});skipWhy='decline'}if(!k)req=null;closeM();if(k)req=null}
-function start(r){if(req){skipWhy='gone';dismiss()}active={r,step:0};follow=true;lastRoute={t:0,from:null,key:''};draw();toast('تم قبول الطلب · اتبع المسار البرتقالي');stopWatch();if(r.rideId)rideWatch=Fb.watchRide(r.rideId,d=>{if(!active||active.r.rideId!==r.rideId)return;if(!d||d.status==='cancelled')customerCancelled(d)});if(!S.profile.color)setTimeout(()=>toast('أضف لون سيارتك من «المزيد» ليراه الزبون'),3000)}
+function start(r){if(req){skipWhy='gone';dismiss()}active={r,step:0};lastRoute={t:0,from:null,key:''};draw();toast('تم قبول الطلب · اتبع المسار البرتقالي');stopWatch();if(r.rideId)rideWatch=Fb.watchRide(r.rideId,d=>{if(!active||active.r.rideId!==r.rideId)return;if(!d||d.status==='cancelled')customerCancelled(d)});if(!S.profile.color)setTimeout(()=>toast('أضف لون سيارتك من «المزيد» ليراه الزبون'),3000)}
 const STEPS=['وصلت إلى الزبون','بدء الرحلة','إنهاء الرحلة'],LBL=['بالطريق إلى الزبون','بانتظار الزبون','الرحلة جارية'];
 function customerCancelled(d){stopWatch();active=null;lock=false;draw();beep();try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(e){}
  try{if('Notification' in window&&Notification.permission==='granted')new Notification('ألغى الزبون الطلب')}catch(e){}
@@ -375,23 +374,18 @@ function earn(){
  const mx=Math.max(1,...days.map(d=>d.v)),wk=days.reduce((a,d)=>a+d.v,0),fees=S.trips.reduce((a,t)=>a+t.fee,0);
  return `<h2>الأرباح</h2><div class="box"><div class="mut">آخر 7 أيام</div><div class="fare">${fmt(wk)} <small style="font-size:15px">د.ع</small></div><div class="chart">${days.map(d=>`<div><i style="height:${d.v/mx*100}px"></i>${d.l}</div>`).join('')}</div></div>
  <div class="box"><div class="kv"><span>رصيد الحساب</span><b style="color:var(--mint)">${fmt(S.balance)} د.ع</b></div><div class="bar"><i style="width:${Math.max(2,Math.min(100,(S.balance-S.limit)/160000*100))}%"></i></div><div class="kv mut"><span>الحد المتاح</span><span>${fmt(S.limit)}-</span></div><button class="btn" id="tp">شراء كارت شحن</button></div>`}
-let INC=[],incWatch=false;
-function watchInc(){if(incWatch||!Fb.ready)return;incWatch=true;Fb.watchInc(l=>{INC=l;if(curP==='bonus')go('bonus',true)})}
-const incTrips=g=>S.trips.filter(t=>t.ts>=(g.startAt||0)&&t.ts<=(g.endAt||9e15)).length;
-function bonus(){watchInc();const now=Date.now(),list=INC.filter(g=>g.active&&(!g.startAt||g.startAt<=now)&&(!g.endAt||g.endAt+864e5>=now));
- if(!list.length)return '<h2>الحوافز والمسابقات</h2><div class="box"><div class="mut" style="text-align:center;padding:22px 0;line-height:1.9">لا توجد حوافز أو مسابقات حالياً.<br>ستظهر هنا عندما تطلقها الإدارة.</div></div>';
- return '<h2>الحوافز والمسابقات</h2>'+list.map(g=>{const n=incTrips(g),ok=n>=g.target,tp=S.topups.find(x=>x.txn==='inc-'+g.id),ended=g.endAt&&g.endAt<now;
-  const st=tp?(tp.status==='approved'?'<b style="color:var(--mint)">✅ تم صرف الحافز</b>':tp.status==='rejected'?'<span class="mut">رُفض الطلب</span>':'<span class="mut">⏳ بانتظار صرف الإدارة</span>'):ok?`<button class="chip sel" data-i="${esc(g.id)}">استلام</button>`:ended?'<span class="mut">انتهت المسابقة</span>':'<span>قيد التقدم</span>';
-  return `<div class="box"><div class="kv"><b>${esc(g.title)}</b><b style="color:var(--org)">+${fmt(g.reward)}</b></div>${g.desc?`<div class="mut" style="margin:2px 0 6px">${esc(g.desc)}</div>`:''}<div class="bar"><i style="width:${Math.min(100,n/g.target*100)}%"></i></div><div class="kv mut"><span>${Math.min(n,g.target)} / ${g.target} رحلة</span>${st}</div>${g.endAt?`<div class="mut" style="margin-top:4px">تنتهي: ${new Date(g.endAt).toLocaleDateString('ar-IQ')}</div>`:''}</div>`}).join('')}
+const GOALS=[{id:'a',n:5,b:5000,t:'أكمل 5 رحلات اليوم'},{id:'b',n:10,b:15000,t:'أكمل 10 رحلات اليوم'},{id:'c',n:20,b:40000,t:'أكمل 20 رحلة اليوم'}];
+function bonus(){const n=today().length,dk=new Date().toDateString();return '<h2>الحوافز</h2>'+GOALS.map(g=>{const ok=n>=g.n,cl=S.claimed.includes(g.id+dk);return `<div class="box"><div class="kv"><b>${g.t}</b><b style="color:var(--org)">+${fmt(g.b)}</b></div><div class="bar"><i style="width:${Math.min(100,n/g.n*100)}%"></i></div><div class="kv mut"><span>${Math.min(n,g.n)} / ${g.n}</span>${ok?`<button class="chip ${cl?'':'sel'}" data-c="${g.id}" ${cl?'disabled':''}>${cl?'تم الاستلام':'استلام'}</button>`:'<span>قيد التقدم</span>'}</div></div>`}).join('')}
 function more(){const tg=(k,l)=>`<div class="tg"><span>${l}</span><button class="sw ${S.set[k]?'on':''}" data-k="${k}" aria-label="${l}"></button></div>`;
  return `<div class="box" style="display:flex;gap:14px;align-items:center"><div class="av" style="width:60px;height:60px;font-size:28px">👤</div><div><b style="font-size:19px">${esc(S.profile.name)}</b><div class="mut">${esc(S.profile.phone)} · ⭐ 4.9</div></div></div>
  <div class="box">${tg('cash','قبول الدفع نقداً')}${tg('sound','تنبيه صوتي للطلبات')}</div><div class="box">${colRow()}${radRow()}${navRow()}</div>
- <div class="box"><button class="mi" id="mSup"><span>🎧 الدعم والمساعدة</span><span>‹</span></button><button class="mi" id="mAcc"><span>⚙️ اعدادات الحساب</span><span>‹</span></button><button class="mi" id="mExit" style="border:0"><span>🏠 العودة إلى الرئيسية</span><span>‹</span></button></div><div class="mut" style="text-align:center">سريع كابتن · إصدار 4.1.0<br>خرائط © مساهمو OpenStreetMap</div>`}
+ <div class="box"><button class="mi" id="mSup"><span>🎧 الدعم والمساعدة</span><span>‹</span></button><button class="mi" id="mAcc"><span>⚙️ اعدادات الحساب</span><span>‹</span></button><button class="mi" id="mExit" style="border:0"><span>🏠 العودة إلى الرئيسية</span><span>‹</span></button></div><div class="mut" style="text-align:center">سريع كابتن · إصدار 4.1.1<br>خرائط © Geoapify · مساهمو OpenStreetMap</div>`}
 function bind(p){const q=s=>$('#page '+s);
  if(p==='trips'&&q('#clr'))q('#clr').onclick=()=>{S.trips=[];save();draw();go('trips');toast('تم مسح السجل')};
  if(p==='earn')q('#tp').onclick=()=>go('shop');
   if(p==='shop')bindShop();
- if(p==='bonus')$$('#page [data-i]').forEach(x=>x.onclick=()=>{const g=INC.find(z=>z.id===x.dataset.i);if(!g||!Fb.ready)return toast('تعذر الاتصال بالخادم');if(incTrips(g)<g.target||S.topups.some(t=>t.txn==='inc-'+g.id))return;x.disabled=true;reqCredit(g.reward,'حافز: '+g.title,'inc-'+g.id);setTimeout(()=>go('bonus',true),500);toast('أُرسل طلب صرف الحافز إلى الإدارة')});if(p==='more'){bindSet($('#page'));$$('#page .sw').forEach(s=>s.onclick=()=>{S.set[s.dataset.k]=!S.set[s.dataset.k];s.classList.toggle('on');save()});
+ if(p==='bonus')$$('#page [data-c]').forEach(x=>x.onclick=()=>{const g=GOALS.find(z=>z.id===x.dataset.c);S.claimed.push(g.id+new Date().toDateString());if(Fb.ready)reqCredit(g.b,'حافز: '+g.t,'bonus-'+g.id+Date.now());else S.balance+=g.b;save();go('bonus');toast('أُضيف '+fmt(g.b)+' د.ع إلى رصيدك')});
+ if(p==='more'){bindSet($('#page'));$$('#page .sw').forEach(s=>s.onclick=()=>{S.set[s.dataset.k]=!S.set[s.dataset.k];s.classList.toggle('on');save()});
   q('#mSup').onclick=support;q('#mAcc').onclick=accountPage;q('#mExit').onclick=()=>{go('home');CaptainApp.onExit()}}}
 let myReq=null,watchedReq=false;
 function watchMyReq(){if(watchedReq||!Fb.ready||!capId())return;watchedReq=true;Fb.watchReq(capId(),l=>{myReq=l[0]||null})}
@@ -605,7 +599,7 @@ const CaptainApp=window.CaptainApp={
 };
 if(S.reg.status!=='approved'&&S.online){S.online=false;S.since=null;save()}
 regView();watchReg();watchShop();watchBal();
-draw();setTimeout(()=>{if(!Fb.ready)toast('تعذر الاتصال بالخادم، تحقق من الإنترنت')},2500);if(S.want==null)S.want=S.online;
+draw();setTimeout(()=>toast(Fb.ready?'متصل بـ Firebase · v6':'وضع تجريبي: Firebase لم يُحمَّل'),1500);if(S.want==null)S.want=S.online;
  if(S.want&&!S.online&&S.reg.status==='approved'&&S.balance>S.limit){S.online=true}
  startGPS();if(S.online){Fb.setOnline(true,capId());S.since=Date.now();spawnT=setInterval(spawn,10000)}
  // يبقى الاتصال قائماً حتى يطفئه الكابتن بنفسه: إن انطفأ لأي سبب آخر يُستأنف تلقائياً
