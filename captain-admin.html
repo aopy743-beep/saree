@@ -131,7 +131,7 @@ function start(){
 /* العرض */
 function render(){
   const pa=Object.values(APPS).filter(a=>a.status==='pending').length,pt=Object.values(TOPS).filter(t=>t.status==='pending').length;
-  $('#nav').innerHTML=[['apps','طلبات التسجيل',pa],['tops','طلبات الشحن',pt],['caps','الكباتن',0],['stats','📊 الإحصائيات',0],['trips','🚖 الرحلات',0],['rate','⭐ التقييمات',0],['reqs','🧾 طلبات الحسابات',REQS.filter(r=>r.status==='pending').length],['ntf','🔔 الإشعارات',0]]
+  $('#nav').innerHTML=[['apps','طلبات التسجيل',pa],['tops','طلبات الشحن',pt],['caps','الكباتن',0],['stats','📊 الإحصائيات',0],['trips','🚖 الرحلات',0],['rate','⭐ التقييمات',0],['reqs','🧾 طلبات الحسابات',REQS.filter(r=>r.status==='pending').length],['inc','🏆 الحوافز',0],['ntf','🔔 الإشعارات',0]]
     .map(([k,l,n])=>`<button class="tab ${tab===k?'on':''}" data-t="${k}">${l}${n?`<b>${n}</b>`:''}</button>`).join('');
   const eb=Object.keys(ERR).length?`<div class="warn">تعذر قراءة: ${Object.entries(ERR).map(([k,v])=>k+' ['+v+']').join('، ')}. تأكد من نشر قواعد Firestore ومن بريد الأدمن فيها.</div>`:'';
   const dg=`<div class="mut" style="margin-top:14px;font-size:12px;text-align:center">تم تحميل: ${Object.keys(APPS).length} كابتن · ${Object.keys(TOPS).length} طلب شحن · v3</div>`;
@@ -261,7 +261,7 @@ function openCap(id){
 }
 
 /* ===== إضافات: الإحصائيات والرحلات والتقييمات والإشعارات والحظر ===== */
-let REQS=[],LOC={},RIDES=[],RATES=[],EVS=[],NTFS=[],MAP=null,MAPV=null;
+let INCS=[],REQS=[],LOC={},RIDES=[],RATES=[],EVS=[],NTFS=[],MAP=null,MAPV=null;
 const H10=36e5*10;
 const snapArr=(s,f)=>{const a=[];s.forEach(d=>a.push(Object.assign({id:d.id},d.data())));return f?f(a):a};
 function startExtra(){
@@ -270,6 +270,7 @@ function startExtra(){
   db.collection('rides').orderBy('createdAt','desc').limit(600).onSnapshot(s=>{RIDES=snapArr(s);render()},bad('rides'));
   db.collection('ratings').orderBy('createdAt','desc').limit(500).onSnapshot(s=>{RATES=snapArr(s);render()},bad('ratings'));
   db.collection('captain_events').orderBy('ts','desc').limit(2000).onSnapshot(s=>{EVS=snapArr(s);render()},bad('captain_events'));
+  db.collection('captain_incentives').orderBy('createdAt','desc').limit(50).onSnapshot(s=>{INCS=snapArr(s);render()},bad('captain_incentives'));
   db.collection('captain_requests').orderBy('createdAt','desc').limit(100).onSnapshot(s=>{REQS=snapArr(s);render()},bad('captain_requests'));
   db.collection('captain_notifications').orderBy('createdAt','desc').limit(50).onSnapshot(s=>{NTFS=snapArr(s);render()},bad('captain_notifications'));
 }
@@ -283,7 +284,7 @@ function cst(id){
     rc:st.length,avg:st.length?st.reduce((s,r)=>s+(+r.stars),0)/st.length:0,cmp:rt.filter(r=>r.complaint).length}
 }
 const stars=n=>n?'⭐ '+n.toFixed(1):'—';
-function view(){return tab==='apps'?apps():tab==='tops'?tops():tab==='stats'?stats():tab==='trips'?trips():tab==='rate'?rate():tab==='reqs'?reqs():tab==='ntf'?ntf():capsX()}
+function view(){return tab==='apps'?apps():tab==='tops'?tops():tab==='stats'?stats():tab==='trips'?trips():tab==='rate'?rate():tab==='reqs'?reqs():tab==='inc'?incs():tab==='ntf'?ntf():capsX()}
 
 /* قائمة الكباتن مع العدادات */
 function capsX(){
@@ -311,7 +312,7 @@ function stats(){
 function afterRender(){
   if(MAP){try{MAPV={c:MAP.getCenter(),z:MAP.getZoom()};MAP.remove()}catch(e){}MAP=null}
   const el=$('#cmap');if(tab!=='stats'||!el||!window.L)return;
-  MAP=L.map(el);L.tileLayer('https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=d5877ff0b4974f3f84ccabaf4a4496c8',{maxZoom:19,attribution:'© Geoapify © OpenStreetMap'}).addTo(MAP);
+  MAP=L.map(el);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(MAP);
   const pts=[];
   capIds().forEach(id=>{const l=LOC[id];if(!l||l.lat==null)return;const a=isAct(id),ban=RAW[id].status==='suspended';pts.push([+l.lat,+l.lng]);
     L.circleMarker([+l.lat,+l.lng],{radius:a?10:8,color:'#fff',weight:2,fillColor:a?'#10B981':ban?'#E11D48':'#94A3B8',fillOpacity:.95}).addTo(MAP)
@@ -386,6 +387,34 @@ function bindCapExtra(id){
   if($('#cact'))$('#cact').onclick=()=>db.collection('captains').doc(id).update({status:'active',note:'',bannedAt:null,reviewedAt:Date.now(),reviewedBy:me.email}).then(()=>{close();toast('تم تفعيل الحساب')}).catch(()=>toast('تعذر الحفظ'));
 }
 
+
+/* ===== الحوافز والمسابقات (يتحكم بها الأدمن، ويصرفها بعد التحقق) ===== */
+const incCount=(g,id)=>EVS.filter(e=>e.captainId===id&&e.type==='complete'&&e.ts>=(g.startAt||0)&&e.ts<=(g.endAt||9e15)).length;
+function incs(){
+  const claims=rows(TOPS,x=>x.txn&&String(x.txn).startsWith('inc-'));
+  const head='<button class="btn k" data-x="inc-new" style="width:100%;margin-bottom:10px">➕ إطلاق حافز أو مسابقة جديدة</button>';
+  if(!INCS.length)return head+'<div class="empty">لا توجد حوافز. التطبيق يعرض للكباتن صفحة فارغة حتى تُطلق أول حافز.</div>';
+  return head+'<div class="list">'+INCS.map(g=>{
+    const now=Date.now(),ended=g.endAt&&g.endAt<now,state=!g.active?'موقوف':ended?'منتهٍ':'نشط';
+    const board=capIds().map(id=>({id,n:incCount(g,id)})).filter(x=>x.n>0).sort((a,b)=>b.n-a.n).slice(0,8);
+    const rowsH=board.map(x=>{const cl=claims.find(c=>c.txn==='inc-'+g.id&&c.captainId===x.id),ok=x.n>=g.target;
+      return `<div class="kv"><span>${esc(cname(x.id))}</span><span><b>${x.n}</b> / ${g.target} ${cl?(cl.status==='approved'?'· ✅ صُرف':cl.status==='rejected'?'· ❌ رُفض':'· ⏳ طلب صرف (في تبويب الشحن)'):ok?'· 🎯 حقق الهدف':''}</span></div>`}).join('')||'<div class="mut">لا توجد رحلات ضمن الفترة بعد</div>';
+    return `<div class="it"><div class="kv"><b>${esc(g.title)}</b><span class="pill ${g.active&&!ended?'approved':'rejected'}">${state}</span></div>
+    ${g.desc?`<div class="mut">${esc(g.desc)}</div>`:''}<div class="kv"><span class="mut">الهدف</span><b>${g.target} رحلة مكتملة</b></div><div class="kv"><span class="mut">الحافز</span><b style="color:var(--mint)">${fmt(g.reward)} د.ع</b></div>
+    <div class="mut">${when(g.startAt)} ← ${when(g.endAt)}</div><div style="margin-top:6px"><b>المتصدرون</b>${rowsH}</div>
+    <div class="row"><button class="btn l" data-x="inc-tg:${esc(g.id)}">${g.active?'إيقاف':'تفعيل'}</button><button class="btn l" data-x="inc-del:${esc(g.id)}">حذف</button></div></div>`}).join('')+'</div>';
+}
+function incDlg(){
+  const loc=ts=>{const d=new Date(ts-new Date(ts).getTimezoneOffset()*6e4);return d.toISOString().slice(0,16)};
+  dlg(`<h2>🏆 حافز أو مسابقة جديدة</h2><input id="itl" placeholder="العنوان (مثال: مسابقة الأسبوع)" maxlength="60"><textarea id="ids" placeholder="وصف قصير (اختياري)" maxlength="200"></textarea>
+  <input id="itg" type="number" inputmode="numeric" placeholder="عدد الرحلات المطلوبة (مثال 20)"><input id="irw" type="number" inputmode="numeric" placeholder="قيمة الحافز بالدينار (حتى 100000)">
+  <label class="mut">البداية</label><input id="ist" type="datetime-local" value="${loc(Date.now())}"><label class="mut">النهاية</label><input id="ien" type="datetime-local" value="${loc(Date.now()+7*864e5)}">
+  <div class="row"><button class="btn k" id="isv">إطلاق</button><button class="btn l" id="x">إلغاء</button></div>`);$('#x').onclick=close;
+  $('#isv').onclick=()=>{const title=$('#itl').value.trim(),tg=Math.round(+$('#itg').value),rw=Math.round(+$('#irw').value),st=new Date($('#ist').value).getTime(),en=new Date($('#ien').value).getTime();
+    if(!title||!(tg>0)||!(rw>=1000&&rw<=100000))return toast('تحقق من العنوان وعدد الرحلات (والحافز بين 1000 و100000)');
+    if(!(en>st))return toast('وقت النهاية يجب أن يكون بعد البداية');
+    $('#isv').disabled=true;db.collection('captain_incentives').add({title,desc:$('#ids').value.trim(),type:'trips',target:tg,reward:rw,startAt:st,endAt:en,active:true,createdAt:Date.now(),createdBy:me.email}).then(()=>{close();toast('تم إطلاق الحافز')}).catch(()=>{$('#isv').disabled=false;toast('تعذر الحفظ، تحقق من القواعد')})};
+}
 /* طلبات تعديل وحذف الحسابات */
 const FLB={name:'الاسم',phone:'الهاتف',make:'نوع السيارة',year:'السنة',plate:'اللوحة'};
 function reqs(){
@@ -411,7 +440,9 @@ function rqAct(id,ok){
   p.then(done).then(()=>toast('تم التنفيذ')).catch(()=>toast('تعذر التنفيذ، تحقق من الصلاحيات'));
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-x]');if(!b)return;const [k,v]=b.dataset.x.split(':');
-  if(k==='ntf-new')ntfDlg();else if(k==='rate')rateDlg(v);else if(k==='rq-ok')rqAct(v,true);else if(k==='rq-no')rqAct(v,false)});
+  if(k==='ntf-new')ntfDlg();else if(k==='rate')rateDlg(v);else if(k==='rq-ok')rqAct(v,true);else if(k==='rq-no')rqAct(v,false);else if(k==='inc-new')incDlg();
+  else if(k==='inc-tg'){const g=INCS.find(x=>x.id===v);if(g)db.collection('captain_incentives').doc(v).update({active:!g.active}).catch(()=>toast('تعذر الحفظ'))}
+  else if(k==='inc-del'){if(confirm('حذف هذا الحافز؟'))db.collection('captain_incentives').doc(v).delete().catch(()=>toast('تعذر الحذف'))}});
 </script>
 </body>
 </html>
