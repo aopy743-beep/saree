@@ -159,9 +159,9 @@ window.Fb=(function(){
         cap=id;
         C('captains').doc(id).update({online:true,lastSeen:Date.now()}).catch(noop);
         if(unRides)unRides();
-        unRides=C('rides').where('status','==','pending').onSnapshot(s=>s.docChanges().forEach(ch=>{
-          if(ch.type==='added'){if(!q.some(x=>x.rideId===ch.doc.id))q.push(toReq(ch.doc.id,ch.doc.data()))} else if(ch.type==='modified'){const n=toReq(ch.doc.id,ch.doc.data());q=q.map(x=>x.rideId===ch.doc.id?Object.assign(x,{fare:n.fare,disc:n.disc,alive:n.alive}):x)} else if(ch.type==='removed'){q=q.filter(r=>r.rideId!==ch.doc.id);if(window.CaptainApp&&CaptainApp.cancelReq)CaptainApp.cancelReq(ch.doc.id)}}),noop);
-        pump=setInterval(()=>{if(window.__vf||!q.length||document.querySelector('#modal.show')||!window.CaptainApp||CaptainApp.busy())return;const pk=CaptainApp.pick(q);if(!pk)return;window.__vf=true;Fb.check(pk.rideId).then(ok=>{window.__vf=false;if(!ok){q=q.filter(x=>x!==pk);return}if(document.hidden&&CaptainApp.bgAlert)CaptainApp.bgAlert(pk);CaptainApp.pushRequest(pk)}).catch(()=>{window.__vf=false})},1500);}else{
+        unRides=C('rides').where('status','==','pending').onSnapshot(s=>{s.docChanges().forEach(ch=>{
+          if(ch.type==='added'){if(!q.some(x=>x.rideId===ch.doc.id))q.push(toReq(ch.doc.id,ch.doc.data()))} else if(ch.type==='modified'){const n=toReq(ch.doc.id,ch.doc.data());q=q.map(x=>x.rideId===ch.doc.id?Object.assign(x,{fare:n.fare,disc:n.disc,alive:n.alive}):x)} else if(ch.type==='removed'){q=q.filter(r=>r.rideId!==ch.doc.id);if(window.CaptainApp&&CaptainApp.cancelReq)CaptainApp.cancelReq(ch.doc.id)}});window.__pumpNow&&window.__pumpNow()},noop);
+        const pumpNow=()=>{if(!q.length||document.querySelector('#modal.show')||!window.CaptainApp||CaptainApp.busy())return;const pk=CaptainApp.pick(q);if(!pk)return;if(document.hidden&&CaptainApp.bgAlert)CaptainApp.bgAlert(pk);CaptainApp.pushRequest(pk)};window.__pumpNow=pumpNow;pump=setInterval(pumpNow,400);}else{
         if(unRides){unRides();unRides=null}clearInterval(pump);q=[];
         if(cap){C('captains').doc(cap).update({online:false,lastSeen:Date.now()}).catch(noop)}
         cap=null;
@@ -200,6 +200,7 @@ window.Fb=(function(){
     watchRide(rideId,cb){if(!db||!rideId)return()=>{};return C('rides').doc(rideId).onSnapshot(s=>cb(s.exists?s.data():null),noop)},
     ev(id,type,rideId,extra){if(db&&id)C('captain_events').add(Object.assign({captainId:id,type:type,rideId:rideId||'',ts:Date.now()},extra||{})).catch(noop)},
     watchNtf(cb){if(!db)return()=>{};return C('captain_notifications').orderBy('createdAt','desc').limit(20).onSnapshot(s=>{const a=[];s.forEach(d=>a.push(d.data()));cb(a)},noop)},
+    watchInc(cb){if(!db)return()=>{};return C('captain_incentives').onSnapshot(s=>{const a=[];s.forEach(d=>a.push(Object.assign({id:d.id},d.data())));cb(a)},noop)},
     submitReq(o){if(!db)return Promise.reject();return C('captain_requests').add(o)},
     watchReq(id,cb){if(!db)return;return C('captain_requests').where('capId','==',id).onSnapshot(s=>{const a=[];s.forEach(d=>a.push(Object.assign({id:d.id},d.data())));a.sort((x,y)=>y.createdAt-x.createdAt);cb(a)},noop)},
     watchMsgs(rideId,cb){if(!db||!rideId)return()=>{};return C('rides').doc(rideId).collection('messages').orderBy('createdAt','asc').onSnapshot(s=>{const a=[];s.forEach(d=>a.push(d.data()));cb(a)},noop)},
@@ -231,14 +232,14 @@ const startNtf=()=>{if(ntfOn)return;if(!Fb.ready||!String(S.profile.phone||'').r
  ntfOn=true;const me=capId();if(S.lastNtf==null){S.lastNtf=Date.now();save()}
  document.addEventListener('click',()=>{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission()},{once:true});
  Fb.watchNtf(list=>{const seen=+S.lastNtf||0;let mx=seen;list.slice().reverse().forEach(n=>{if(!(n.createdAt>seen))return;if(n.to!=='all'&&n.to!==me)return;mx=Math.max(mx,n.createdAt);showNtf(n)});if(mx>seen){S.lastNtf=mx;save()}})};
-setTimeout(startNtf,3000);const stopWatch=()=>{if(rideWatch){rideWatch();rideWatch=null}};
+setTimeout(startNtf,3000);let INC=[],INCon=false;const startInc=()=>{if(INCon)return;if(!Fb.ready){setTimeout(startInc,4000);return}INCon=true;Fb.watchInc(a=>{INC=a;if(curP==='bonus')go('bonus',true)})};setTimeout(startInc,2500);const stopWatch=()=>{if(rideWatch){rideWatch();rideWatch=null}};
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2300)};
 const beep=()=>{if(!S.set.sound)return;try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.frequency.value=880;g.gain.value=.2;o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.3)}catch(e){}};
 
 /* الخريطة */
 const map=L.map('map',{zoomControl:false,attributionControl:false}).setView([33.3152,44.3661],15);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+L.tileLayer('https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=d5877ff0b4974f3f84ccabaf4a4496c8',{maxZoom:18,attribution:'© Geoapify © OpenStreetMap'}).addTo(map);
 let pos=[33.3152,44.3661],pick=false,dmk=null;
 const me=L.marker(pos,{icon:L.divIcon({className:'',html:'<div style="font-size:30px;filter:drop-shadow(0 2px 3px #0006)">🚕</div>',iconSize:[34,34],iconAnchor:[17,17]})}).addTo(map);
 /* ===== GPS: تتبع حي للموقع ===== */
@@ -249,7 +250,7 @@ const gpsOn=()=>Date.now()-lastFix<30000;
 map.on('dragstart',()=>{follow=false});
 function gotFix(p){lastFix=Date.now();gpsErr='';pos=[p.coords.latitude,p.coords.longitude];me.setLatLng(pos);acc.setLatLng(pos).setRadius(Math.min(p.coords.accuracy||30,150));
  if(firstFix){firstFix=false;map.setView(pos,16)}else if(follow&&active)map.panTo(pos,{animate:true,duration:.8});
- if(Date.now()-lastPush>5000){lastPush=Date.now();if(S.online){Fb.loc(pos[0],pos[1]);if(active)Fb.update(active.r.rideId,{captainLat:pos[0],captainLng:pos[1]})}}
+ if(Date.now()-lastPush>5000){lastPush=Date.now();if(S.online){Fb.loc(pos[0],pos[1]);if(active&&active.ok!==false)Fb.update(active.r.rideId,{captainLat:pos[0],captainLng:pos[1]})}}
  if(active){checkArrive();syncRoute()}}
 function startGPS(){if(!navigator.geolocation){gpsErr='unsupported';return}if(wid!=null)return;
  wid=navigator.geolocation.watchPosition(gotFix,e=>{if(e.code===1){lastFix=0;gpsErr='denied';if(wid!=null)navigator.geolocation.clearWatch(wid);wid=null}},{enableHighAccuracy:true,maximumAge:2000,timeout:20000})}
@@ -318,7 +319,7 @@ function showReq(){
  <div class="row"><button class="btn r" id="rj" style="flex:.6">رفض</button><button class="btn" id="ra">قبول الطلب</button></div>`,()=>{
   beep();
   ct=setInterval(()=>{left--;$('#rn').textContent=left;$('#rc').style.strokeDashoffset=C*(1-left/50);if(left<=0){skipWhy='timeout';dismiss();toast('انتهى وقت الطلب')}},1000);
-  $('#rj').onclick=dismiss;$('#ra').onclick=()=>{const r0=req;dismiss(true);if(!r0.rideId)return start(r0);toast('جارٍ تأكيد الطلب…');accepting=true;tryAccept(r0,1).then(ok=>{accepting=false;if(ok){Fb.ev(capId(),'accept',r0.rideId,{dist:+r0.dkm||0});start(r0)}else toast('لم يعد الطلب متاحاً (قبله كابتن آخر أو ألغاه الزبون)')}).catch(()=>{accepting=false;toast('تعذر قبول الطلب، تحقق من الإنترنت')})}});
+  $('#rj').onclick=dismiss;$('#ra').onclick=()=>{const r0=req;dismiss(true);if(!r0.rideId)return start(r0);start(r0);active.ok=false;const undo=m=>{if(active&&active.r.rideId===r0.rideId){stopWatch();active=null;lock=false;draw();beep();toast(m)}};tryAccept(r0,1).then(ok=>{if(ok){if(active&&active.r.rideId===r0.rideId)active.ok=true;Fb.ev(capId(),'accept',r0.rideId,{dist:+r0.dkm||0})}else undo('لم يعد الطلب متاحاً (قبله كابتن آخر أو ألغاه الزبون)')}).catch(()=>undo('تعذر قبول الطلب، تحقق من الإنترنت'))}});
 }
 function dismiss(k){clearInterval(ct);lock=false;if(!k&&req&&req.rideId){snooze[req.rideId]=Date.now();if(skipWhy!=='gone'){S.skip=S.skip||{};S.skip[req.rideId]=Date.now();save()}if(skipWhy!=='gone')Fb.ev(capId(),skipWhy,req.rideId,{dist:+req.dkm||0});skipWhy='decline'}if(!k)req=null;closeM();if(k)req=null}
 function start(r){if(req){skipWhy='gone';dismiss()}active={r,step:0};lastRoute={t:0,from:null,key:''};draw();toast('تم قبول الطلب · اتبع المسار البرتقالي');stopWatch();if(r.rideId)rideWatch=Fb.watchRide(r.rideId,d=>{if(!active||active.r.rideId!==r.rideId)return;if(!d||d.status==='cancelled')customerCancelled(d)});if(!S.profile.color)setTimeout(()=>toast('أضف لون سيارتك من «المزيد» ليراه الزبون'),3000)}
@@ -327,7 +328,7 @@ function customerCancelled(d){stopWatch();active=null;lock=false;draw();beep();t
  try{if('Notification' in window&&Notification.permission==='granted')new Notification('ألغى الزبون الطلب')}catch(e){}
  modal('<h2 style="text-align:center">⚠️ ألغى الزبون الطلب</h2><div class="box"><div class="kv"><span>السبب</span><b>'+esc((d&&d.cancelReason)||'غير محدد')+'</b></div></div><button class="btn" id="cok">حسناً</button>',()=>{$('#cok').onclick=closeM})}
 function finish(){stopWatch();const r=active.r,fee=Math.round(r.fare*FEE);Fb.ev(capId(),'complete',r.rideId);Fb.update(r.rideId,{status:'completed',completedAt:Date.now()});
- if(!Fb.ready)S.balance+=r.pay==='نقداً'?-fee:r.fare-fee;else if(r.pay==='نقداً')Fb.addBalance(capId(),-fee);else reqCredit(r.fare-fee,'أرباح رحلة بالمحفظة','ride-'+(r.rideId||Date.now()));S.trips.push({from:r.from,to:r.to,fare:r.fare,fee,pay:r.pay,ts:Date.now()});save();active=null;draw();
+ if(!Fb.ready)S.balance+=r.pay==='نقداً'?-fee:r.fare-fee;else if(r.pay==='نقداً')Fb.addBalance(capId(),-fee);else reqCredit(r.fare-fee,'أرباح رحلة بالمحفظة','ride-'+(r.rideId||Date.now()));S.trips.push({from:r.from,to:r.to,fare:r.fare,fee,pay:r.pay,rideId:r.rideId||'',ts:Date.now()});save();active=null;draw();
  lock=true;modal(`<h2 style="text-align:center">اكتملت الرحلة ✓</h2><div class="box"><div class="kv"><span>الأجرة</span><b>${fmt(r.fare)}</b></div><div class="kv"><span>صافي ربحك</span><b style="color:var(--mint)">${fmt(r.fare-fee)}</b></div></div>${r.pay==='نقداً'?'<div class="mut" style="text-align:center;margin-bottom:10px">استلم الأجرة نقداً من الزبون</div>':''}<button class="btn" id="ok">تم</button>`,()=>{$('#ok').onclick=()=>{lock=false;closeM()}})}
 
 /* الرئيسية */
@@ -374,18 +375,26 @@ function earn(){
  const mx=Math.max(1,...days.map(d=>d.v)),wk=days.reduce((a,d)=>a+d.v,0),fees=S.trips.reduce((a,t)=>a+t.fee,0);
  return `<h2>الأرباح</h2><div class="box"><div class="mut">آخر 7 أيام</div><div class="fare">${fmt(wk)} <small style="font-size:15px">د.ع</small></div><div class="chart">${days.map(d=>`<div><i style="height:${d.v/mx*100}px"></i>${d.l}</div>`).join('')}</div></div>
  <div class="box"><div class="kv"><span>رصيد الحساب</span><b style="color:var(--mint)">${fmt(S.balance)} د.ع</b></div><div class="bar"><i style="width:${Math.max(2,Math.min(100,(S.balance-S.limit)/160000*100))}%"></i></div><div class="kv mut"><span>الحد المتاح</span><span>${fmt(S.limit)}-</span></div><button class="btn" id="tp">شراء كارت شحن</button></div>`}
-const GOALS=[{id:'a',n:5,b:5000,t:'أكمل 5 رحلات اليوم'},{id:'b',n:10,b:15000,t:'أكمل 10 رحلات اليوم'},{id:'c',n:20,b:40000,t:'أكمل 20 رحلة اليوم'}];
-function bonus(){const n=today().length,dk=new Date().toDateString();return '<h2>الحوافز</h2>'+GOALS.map(g=>{const ok=n>=g.n,cl=S.claimed.includes(g.id+dk);return `<div class="box"><div class="kv"><b>${g.t}</b><b style="color:var(--org)">+${fmt(g.b)}</b></div><div class="bar"><i style="width:${Math.min(100,n/g.n*100)}%"></i></div><div class="kv mut"><span>${Math.min(n,g.n)} / ${g.n}</span>${ok?`<button class="chip ${cl?'':'sel'}" data-c="${g.id}" ${cl?'disabled':''}>${cl?'تم الاستلام':'استلام'}</button>`:'<span>قيد التقدم</span>'}</div></div>`}).join('')}
+const AD=n=>String(n).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
+const fdt=t=>{const d=new Date(t),h=d.getHours(),m=String(d.getMinutes()).padStart(2,'0');return AD(d.getFullYear()+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+String(d.getDate()).padStart(2,'0')+' — '+(h%12||12)+':'+m)+' '+(h<12?'ص':'م')};
+const realTrips=g=>S.trips.filter(t=>t.rideId&&t.ts>=(g.startAt||0)&&t.ts<=(g.endAt||9e15)).length;
+function bonus(){const now=Date.now(),h='<h2>الحوافز والمسابقات</h2>';
+ const list=INC.filter(g=>g.active!==false&&(!g.endAt||g.endAt>now-864e5)).sort((x,y)=>(x.endAt||9e15)-(y.endAt||9e15));
+ if(!list.length)return h+'<div class="box mut" style="text-align:center">لا توجد حوافز حالياً</div>';
+ return h+list.map(g=>{const n=realTrips(g),tg=+g.target||1,ended=g.endAt&&g.endAt<now,soon=g.startAt&&g.startAt>now,done=n>=tg,
+  cl=(S.incClaimed&&S.incClaimed[g.id])||S.topups.some(t=>t.txn==='inc-'+g.id),
+  st=cl?'<span>✅ أُرسل طلب الصرف للإدارة</span>':soon?'<span>تبدأ: '+fdt(g.startAt)+'</span>':done?`<button class="chip sel" data-ic="${esc(g.id)}">طلب صرف الحافز</button>`:ended?'<span>انتهت المسابقة</span>':'<span>قيد التقدم</span>';
+  return `<div class="box"><div class="kv"><b>${esc(g.title||'حافز')}</b><b style="color:var(--org)">+${fmt(g.reward)}</b></div>${g.desc?`<div class="mut">${esc(g.desc)}</div>`:''}<div class="bar"><i style="width:${Math.min(100,n/tg*100)}%"></i></div><div class="kv mut"><span>${Math.min(n,tg)} / ${tg} رحلة</span>${st}</div><div class="mut" style="margin-top:6px">تنتهي: ${g.endAt?fdt(g.endAt):'—'}</div></div>`}).join('')}
 function more(){const tg=(k,l)=>`<div class="tg"><span>${l}</span><button class="sw ${S.set[k]?'on':''}" data-k="${k}" aria-label="${l}"></button></div>`;
  return `<div class="box" style="display:flex;gap:14px;align-items:center"><div class="av" style="width:60px;height:60px;font-size:28px">👤</div><div><b style="font-size:19px">${esc(S.profile.name)}</b><div class="mut">${esc(S.profile.phone)} · ⭐ 4.9</div></div></div>
  <div class="box">${tg('cash','قبول الدفع نقداً')}${tg('sound','تنبيه صوتي للطلبات')}</div><div class="box">${colRow()}${radRow()}${navRow()}</div>
- <div class="box"><button class="mi" id="mSup"><span>🎧 الدعم والمساعدة</span><span>‹</span></button><button class="mi" id="mAcc"><span>⚙️ اعدادات الحساب</span><span>‹</span></button><button class="mi" id="mExit" style="border:0"><span>🏠 العودة إلى الرئيسية</span><span>‹</span></button></div><div class="mut" style="text-align:center">سريع كابتن · إصدار 4.1.1<br>خرائط © مساهمو OpenStreetMap · التوجيه Geoapify</div>`}
+ <div class="box"><button class="mi" id="mSup"><span>🎧 الدعم والمساعدة</span><span>‹</span></button><button class="mi" id="mAcc"><span>⚙️ اعدادات الحساب</span><span>‹</span></button><button class="mi" id="mExit" style="border:0"><span>🏠 العودة إلى الرئيسية</span><span>‹</span></button></div><div class="mut" style="text-align:center">سريع كابتن · إصدار 4.2.0<br>خرائط وتوجيه Geoapify · © مساهمو OpenStreetMap</div>`}
 function bind(p){const q=s=>$('#page '+s);
  if(p==='trips'&&q('#clr'))q('#clr').onclick=()=>{S.trips=[];save();draw();go('trips');toast('تم مسح السجل')};
  if(p==='earn')q('#tp').onclick=()=>go('shop');
   if(p==='shop')bindShop();
- if(p==='bonus')$$('#page [data-c]').forEach(x=>x.onclick=()=>{const g=GOALS.find(z=>z.id===x.dataset.c);S.claimed.push(g.id+new Date().toDateString());if(Fb.ready)reqCredit(g.b,'حافز: '+g.t,'bonus-'+g.id+Date.now());else S.balance+=g.b;save();go('bonus');toast('أُضيف '+fmt(g.b)+' د.ع إلى رصيدك')});
- if(p==='more'){bindSet($('#page'));$$('#page .sw').forEach(s=>s.onclick=()=>{S.set[s.dataset.k]=!S.set[s.dataset.k];s.classList.toggle('on');save()});
+ if(p==='bonus')$$('#page [data-ic]').forEach(x=>x.onclick=()=>{const g=INC.find(z=>z.id===x.dataset.ic);if(!g||realTrips(g)<(+g.target||1))return;S.incClaimed=S.incClaimed||{};if(S.incClaimed[g.id])return;S.incClaimed[g.id]=1;if(Fb.ready)reqCredit(g.reward,'حافز: '+(g.title||''),'inc-'+g.id);save();go('bonus',true);toast('أُرسل طلب صرف الحافز للإدارة، وسيُضاف بعد التحقق')});
+  if(p==='more'){bindSet($('#page'));$$('#page .sw').forEach(s=>s.onclick=()=>{S.set[s.dataset.k]=!S.set[s.dataset.k];s.classList.toggle('on');save()});
   q('#mSup').onclick=support;q('#mAcc').onclick=accountPage;q('#mExit').onclick=()=>{go('home');CaptainApp.onExit()}}}
 let myReq=null,watchedReq=false;
 function watchMyReq(){if(watchedReq||!Fb.ready||!capId())return;watchedReq=true;Fb.watchReq(capId(),l=>{myReq=l[0]||null})}
