@@ -389,19 +389,26 @@ function bindCapExtra(id){
 
 
 /* ===== الحوافز والمسابقات (يتحكم بها الأدمن، ويصرفها بعد التحقق) ===== */
-const incCount=(g,id)=>EVS.filter(e=>e.captainId===id&&e.type==='complete'&&e.ts>=(g.startAt||0)&&e.ts<=(g.endAt||9e15)).length;
+const INC_FEE=.12;
+/* رحلات حقيقية فقط: حدث اكتمال مرتبط بوثيقة رحلة فعلية (طلبها زبون وأكملها هذا الكابتن)، بلا تكرار */
+const realRides=(g,id)=>{const seen={};return EVS.filter(e=>e.captainId===id&&e.type==='complete'&&e.rideId&&e.ts>=(g.startAt||0)&&e.ts<=(g.endAt||9e15)).map(e=>RIDES.find(r=>r.id===e.rideId)).filter(r=>r&&r.status==='completed'&&r.captainId===id&&(r.customerCid||r.customerPhone)&&!seen[r.id]&&(seen[r.id]=1))};
+const incCount=(g,id)=>realRides(g,id).length;
 function incs(){
   const claims=rows(TOPS,x=>x.txn&&String(x.txn).startsWith('inc-'));
   const head='<button class="btn k" data-x="inc-new" style="width:100%;margin-bottom:10px">➕ إطلاق حافز أو مسابقة جديدة</button>';
   if(!INCS.length)return head+'<div class="empty">لا توجد حوافز. التطبيق يعرض للكباتن صفحة فارغة حتى تُطلق أول حافز.</div>';
   return head+'<div class="list">'+INCS.map(g=>{
     const now=Date.now(),ended=g.endAt&&g.endAt<now,state=!g.active?'موقوف':ended?'منتهٍ':'نشط';
-    const board=capIds().map(id=>({id,n:incCount(g,id)})).filter(x=>x.n>0).sort((a,b)=>b.n-a.n).slice(0,8);
+    const board=capIds().map(id=>{const rr=realRides(g,id);return {id,rr,n:rr.length}}).filter(x=>x.n>0).sort((p,q)=>q.n-p.n).slice(0,40);
     const rowsH=board.map(x=>{const cl=claims.find(c=>c.txn==='inc-'+g.id&&c.captainId===x.id),ok=x.n>=g.target;
-      return `<div class="kv"><span>${esc(cname(x.id))}</span><span><b>${x.n}</b> / ${g.target} ${cl?(cl.status==='approved'?'· ✅ صُرف':cl.status==='rejected'?'· ❌ رُفض':'· ⏳ طلب صرف (في تبويب الشحن)'):ok?'· 🎯 حقق الهدف':''}</span></div>`}).join('')||'<div class="mut">لا توجد رحلات ضمن الفترة بعد</div>';
+      const cashR=x.rr.filter(r=>r.payment!=='wallet'),walR=x.rr.filter(r=>r.payment==='wallet'),sm=(arr)=>arr.reduce((t,r)=>t+(+r.fare||0),0),fee=arr=>arr.reduce((t,r)=>t+Math.round((+r.fare||0)*INC_FEE),0);
+      return `<div class="it" style="margin:6px 0"><div class="kv"><span>${ok?'🏁 ':''}${esc(cname(x.id))}</span><span><b>${x.n}</b> / ${g.target} ${cl?(cl.status==='approved'?'· ✅ صُرف':cl.status==='rejected'?'· ❌ رُفض':'· ⏳ طلب صرف (في تبويب الشحن)'):ok?'· 🎯 أكمل الهدف':''}</span></div>
+      <div class="mut">رحلات حقيقية: نقداً ${cashR.length} · محفظة ${walR.length} · مجموع الأجور ${fmt(sm(x.rr))} د.ع</div>
+      <div class="mut">خُصم من رصيده المشحون (عمولة الرحلات النقدية): <b style="color:var(--red)">${fmt(fee(cashR))}</b> د.ع · عمولة رحلات المحفظة: ${fmt(fee(walR))} د.ع</div>
+      <div class="mut">رصيد محفظته الآن: <b>${fmt((CAPS[x.id]||{}).balance||0)}</b> د.ع</div></div>`}).join('')||'<div class="mut">لا توجد رحلات حقيقية ضمن الفترة بعد</div>';
     return `<div class="it"><div class="kv"><b>${esc(g.title)}</b><span class="pill ${g.active&&!ended?'approved':'rejected'}">${state}</span></div>
     ${g.desc?`<div class="mut">${esc(g.desc)}</div>`:''}<div class="kv"><span class="mut">الهدف</span><b>${g.target} رحلة مكتملة</b></div><div class="kv"><span class="mut">الحافز</span><b style="color:var(--mint)">${fmt(g.reward)} د.ع</b></div>
-    <div class="mut">${when(g.startAt)} ← ${when(g.endAt)}</div><div style="margin-top:6px"><b>المتصدرون</b>${rowsH}</div>
+    <div class="mut">${when(g.startAt)} ← ${when(g.endAt)}</div><div style="margin-top:6px"><b>من أكمل رحلات حقيقية</b>${rowsH}</div>
     <div class="row"><button class="btn l" data-x="inc-tg:${esc(g.id)}">${g.active?'إيقاف':'تفعيل'}</button><button class="btn l" data-x="inc-del:${esc(g.id)}">حذف</button></div></div>`}).join('')+'</div>';
 }
 function incDlg(){
