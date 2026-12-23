@@ -165,9 +165,10 @@ window.Fb=(function(){
         cap=id;
         C('captains').doc(id).update({online:true,lastSeen:Date.now()}).catch(noop);
         if(unRides)unRides();
+        q=[];clearInterval(pump);
         unRides=C('rides').where('status','==','pending').onSnapshot(s=>{s.docChanges().forEach(ch=>{
           if(ch.type==='added'){if(!q.some(x=>x.rideId===ch.doc.id))q.push(toReq(ch.doc.id,ch.doc.data()))} else if(ch.type==='modified'){const n=toReq(ch.doc.id,ch.doc.data());q=q.map(x=>x.rideId===ch.doc.id?Object.assign(x,{fare:n.fare,disc:n.disc,alive:n.alive}):x)} else if(ch.type==='removed'){q=q.filter(r=>r.rideId!==ch.doc.id);if(window.CaptainApp&&CaptainApp.cancelReq)CaptainApp.cancelReq(ch.doc.id)}});window.__pumpNow&&window.__pumpNow()},noop);
-        const pumpNow=()=>{if(!q.length||document.querySelector('#modal.show')||!window.CaptainApp||CaptainApp.busy())return;const pk=CaptainApp.pick(q);if(!pk)return;if(document.hidden&&CaptainApp.bgAlert)CaptainApp.bgAlert(pk);CaptainApp.pushRequest(pk)};window.__pumpNow=pumpNow;pump=setInterval(pumpNow,400);}else{
+        const pumpNow=()=>{if(q.length){const n=document.querySelector('#modal.show #nok');if(n)n.click()}if(!q.length||document.querySelector('#modal.show')||!window.CaptainApp||CaptainApp.busy())return;const pk=CaptainApp.pick(q);if(!pk)return;if(document.hidden&&CaptainApp.bgAlert)CaptainApp.bgAlert(pk);CaptainApp.pushRequest(pk)};window.__pumpNow=pumpNow;pump=setInterval(pumpNow,400);}else{
         if(unRides){unRides();unRides=null}clearInterval(pump);q=[];
         if(cap){C('captains').doc(cap).update({online:false,lastSeen:Date.now()}).catch(noop)}
         cap=null;
@@ -264,6 +265,11 @@ function gotFix(p){lastFix=Date.now();gpsErr='';pos=[p.coords.latitude,p.coords.
  window.__pumpNow&&window.__pumpNow()}
 function startGPS(){if(!navigator.geolocation){gpsErr='unsupported';return}if(wid!=null)return;
  wid=navigator.geolocation.watchPosition(gotFix,e=>{if(e.code===1){lastFix=0;gpsErr='denied';if(wid!=null)navigator.geolocation.clearWatch(wid);wid=null}},{enableHighAccuracy:true,maximumAge:5000,timeout:60000})}
+/* تحديث الموقع باستمرار حتى لو كان الكابتن واقفاً، لكي لا تتأخر الطلبات */
+function refreshFix(){if(!S.online||!navigator.geolocation||Date.now()-lastFix<20000)return;
+ navigator.geolocation.getCurrentPosition(gotFix,()=>{},{enableHighAccuracy:true,maximumAge:30000,timeout:15000})}
+setInterval(refreshFix,10000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden||!S.online)return;refreshFix();if(Fb.ready)Fb.setOnline(true,capId())});
 function requestGps(then){if(!navigator.geolocation)return toast('المتصفح لا يدعم تحديد الموقع');
  navigator.geolocation.getCurrentPosition(p=>{gotFix(p);startGPS();toast('تم تفعيل الموقع ✓');if(then)then()},
   e=>{gpsErr=e.code===1?'denied':'fail';needGps(e.code===1?'تم رفض إذن الموقع.':'تعذر تحديد موقعك. تأكد من تشغيل GPS وأنك في مكان مفتوح.')},{enableHighAccuracy:true,timeout:12000})}
