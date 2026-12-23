@@ -158,6 +158,20 @@ window.Fb=(function(){
     fare:+r.fare||0,km:+r.distanceKm||'—',min:+r.etaMin||'—',pay:r.payment==='wallet'?'المحفظة':'نقداً',
     pickLL:r.pickupLat!=null?[+r.pickupLat,+r.pickupLng]:null,dropLL:r.dropoffLat!=null?[+r.dropoffLat,+r.dropoffLng]:null,
     name:r.customerName||'زبون',phone:r.customerPhone||'',disc:+r.discountAmount||0,ts:+r.createdAt||0,alive:+r.alive||0});
+  /* طريق ثانٍ: نجلب الطلبات بطلب HTTPS مباشر، فلا تتأخر إذا تعطل الاتصال اللحظي */
+  let poll=null,pulling=false;
+  const val=v=>v.stringValue!==undefined?v.stringValue:v.integerValue!==undefined?+v.integerValue:v.doubleValue!==undefined?v.doubleValue:v.booleanValue!==undefined?v.booleanValue:null;
+  const pull=()=>{if(pulling||!navigator.onLine||(window.CaptainApp&&CaptainApp.busy()))return;pulling=true;
+    const ac=new AbortController(),t=setTimeout(()=>ac.abort(),10000);
+    fetch('https://firestore.googleapis.com/v1/projects/'+firebaseConfig.projectId+'/databases/(default)/documents:runQuery?key='+firebaseConfig.apiKey,{method:'POST',cache:'no-store',signal:ac.signal,
+      body:JSON.stringify({structuredQuery:{from:[{collectionId:'rides'}],where:{fieldFilter:{field:{fieldPath:'alive'},op:'GREATER_THAN',value:{integerValue:String(Date.now()-600000)}}},limit:30}})})
+    .then(r=>{if(!r.ok)throw r.status;return r.json()}).then(rows=>{rows.forEach(row=>{const d=row.document;if(!d)return;
+        const id=d.name.split('/').pop(),o={};Object.keys(d.fields||{}).forEach(k=>o[k]=val(d.fields[k]));
+        if(o.status!=='pending'){q=q.filter(x=>x.rideId!==id);return}
+        const n=toReq(id,o),old=q.find(x=>x.rideId===id);
+        if(old)Object.assign(old,{fare:n.fare,alive:Math.max(old.alive||0,n.alive)});else q.push(n)});
+      window.__pumpNow&&window.__pumpNow()})
+    .catch(e=>console.warn('pull',e)).then(()=>{clearTimeout(t);pulling=false})};
   addEventListener('pagehide',()=>{if(db&&cap)C('captains').doc(cap).update({online:false,lastSeen:Date.now()}).catch(noop)});
   const api={
     get live(){return !!db&&!!cap},
@@ -165,10 +179,10 @@ window.Fb=(function(){
         cap=id;
         C('captains').doc(id).update({online:true,lastSeen:Date.now()}).catch(noop);
         if(unRides)unRides();
-        q=[];clearInterval(pump);
+        q=[];clearInterval(pump);clearInterval(poll);poll=setInterval(pull,5000);pull();
         unRides=C('rides').where('status','==','pending').onSnapshot(s=>{s.docChanges().forEach(ch=>{
           if(ch.type==='added'){if(!q.some(x=>x.rideId===ch.doc.id))q.push(toReq(ch.doc.id,ch.doc.data()))} else if(ch.type==='modified'){const n=toReq(ch.doc.id,ch.doc.data());q=q.map(x=>x.rideId===ch.doc.id?Object.assign(x,{fare:n.fare,disc:n.disc,alive:n.alive}):x)} else if(ch.type==='removed'){q=q.filter(r=>r.rideId!==ch.doc.id);if(window.CaptainApp&&CaptainApp.cancelReq)CaptainApp.cancelReq(ch.doc.id)}});window.__pumpNow&&window.__pumpNow()},noop);
-        const pumpNow=()=>{if(q.length){const n=document.querySelector('#modal.show #nok');if(n)n.click()}if(!q.length||document.querySelector('#modal.show')||!window.CaptainApp||CaptainApp.busy())return;const pk=CaptainApp.pick(q);if(!pk)return;if(document.hidden&&CaptainApp.bgAlert)CaptainApp.bgAlert(pk);CaptainApp.pushRequest(pk)};window.__pumpNow=pumpNow;pump=setInterval(pumpNow,400);}else{
+        const pumpNow=()=>{if(q.length){const n=document.querySelector('#modal.show #nok');if(n)n.click()}if(!q.length||document.querySelector('#modal.show')||!window.CaptainApp||CaptainApp.busy())return;const pk=CaptainApp.pick(q);if(!pk)return;if(document.hidden&&CaptainApp.bgAlert)CaptainApp.bgAlert(pk);CaptainApp.pushRequest(pk)};window.__pumpNow=pumpNow;pump=setInterval(pumpNow,400);}else{clearInterval(poll);
         if(unRides){unRides();unRides=null}clearInterval(pump);q=[];
         if(cap){C('captains').doc(cap).update({online:false,lastSeen:Date.now()}).catch(noop)}
         cap=null;
@@ -331,7 +345,7 @@ function spawn(){return;if(!S.online||!gpsOn()||active||req||$('#modal').classLi
 function showReq(){
  const r=req;let left=50;lock=true;
  const C=2*Math.PI*28;
- modal(`<button type="button" class="rqx" id="rqmin">⌄ إخفاء الطلب لعرض الخريطة</button><div class="rq"><div class="ring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="none" stroke="#E2E8F0" stroke-width="6"/><circle id="rc" cx="32" cy="32" r="28" fill="none" stroke="#FF7A1A" stroke-width="6" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="0"/></svg><span id="rn">50</span></div><div style="flex:1"><div class="mut">طلب جديد · ${r.pay} · 👤 ${esc(r.name||'زبون')}</div><div style="font-weight:900;color:var(--org);margin-top:2px">📍 الزبون يبعد عنك ${r.dtxt||'—'}</div>${r.disc?`<div class="mut" style="color:var(--org)">🎉 رحلة بخصم أول رحلة (-${fmt(r.disc)})</div>`:''}<div class="fare">${fmt(r.fare)} <small style="font-size:15px">د.ع</small></div></div></div>
+ modal(`<button type="button" class="rqx" id="rqmin">⌄ إخفاء الطلب لعرض الخريطة</button><div class="rq"><div class="ring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="none" stroke="#E2E8F0" stroke-width="6"/><circle id="rc" cx="32" cy="32" r="28" fill="none" stroke="#FF7A1A" stroke-width="6" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="0"/></svg><span id="rn">50</span></div><div style="flex:1"><div class="mut">طلب جديد · ${r.pay} · 👤 ${esc(r.name||'زبون')}</div><div style="font-weight:900;color:var(--org);margin-top:2px">📍 الزبون يبعد عنك ${r.dtxt||'—'}</div>${r.ts?`<div class="mut">⏱ وصل بعد ${Math.max(0,Math.round((Date.now()-r.ts)/1000))} ث من طلب الزبون</div>`:''}${r.disc?`<div class="mut" style="color:var(--org)">🎉 رحلة بخصم أول رحلة (-${fmt(r.disc)})</div>`:''}<div class="fare">${fmt(r.fare)} <small style="font-size:15px">د.ع</small></div></div></div>
  <div class="tl"><p>${esc(r.from)}<small>يبعد ${r.min} دقيقة</small></p><p>${esc(r.to)}<small>${r.km} كم</small></p></div>
  <div class="row"><button class="btn r" id="rj" style="flex:.6">رفض</button><button class="btn" id="ra">قبول الطلب</button></div>`,()=>{
   beep();
