@@ -435,21 +435,83 @@ function reqs(){
     ${r.adminNote?`<div class="mut">ملاحظة الإدارة: ${esc(r.adminNote)}</div>`:''}
     ${pend?`<div class="row"><button class="btn k" data-x="rq-ok:${esc(r.id)}">موافقة</button><button class="btn l" data-x="rq-no:${esc(r.id)}">رفض</button></div>`:''}</div>`}).join('')+'</div>';
 }
+function rqErr(e){const u=auth.currentUser;console.error(e);
+  alert('لم تتم العملية\nالسبب: '+((e&&e.code)||(e&&e.message)||e)+'\nالحساب الفعلي: '+((u&&(u.email||u.phoneNumber))||'غير مسجل الدخول'))}
 function rqAct(id,ok){
   const r=REQS.find(x=>x.id===id);if(!r)return;
   let note='';if(!ok){const a=prompt('سبب الرفض (يظهر للكابتن)');if(a===null)return;note=a}
   const done=()=>db.collection('captain_requests').doc(id).update({status:ok?'approved':'rejected',adminNote:note,reviewedAt:Date.now(),reviewedBy:me.email});
-  if(!ok){done().then(()=>toast('تم رفض الطلب')).catch(()=>toast('تعذر الحفظ'));return}
+  if(!ok){done().then(()=>toast('تم رفض الطلب')).catch(e=>rqErr(e));return}
   if(!confirm(r.type==='delete'?'إغلاق حساب هذا الكابتن؟ سيبقى كود الحساب والرصيد محفوظين لديك.':'تطبيق هذه التعديلات على حساب الكابتن؟'))return;
   const ref=db.collection('captains').doc(r.capId);let p;
   if(r.type==='delete')p=ref.update({status:'closed',online:false,closedAt:Date.now(),closedReason:r.reason||'',closedBy:me.email});
   else p=ref.update(Object.assign({},r.changes||{},{editedAt:Date.now()})).then(()=>r.photo?db.collection('captain_docs').doc(r.capId).set({car:r.photo},{merge:true}):null);
-  p.then(done).then(()=>toast('تم التنفيذ')).catch(()=>toast('تعذر التنفيذ، تحقق من الصلاحيات'));
+  p.then(done).then(()=>toast('تم التنفيذ')).catch(e=>rqErr(e));
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-x]');if(!b)return;const [k,v]=b.dataset.x.split(':');
   if(k==='ntf-new')ntfDlg();else if(k==='rate')rateDlg(v);else if(k==='rq-ok')rqAct(v,true);else if(k==='rq-no')rqAct(v,false);else if(k==='inc-new')incDlg();
   else if(k==='inc-tg'){const g=INCS.find(x=>x.id===v);if(g)db.collection('captain_incentives').doc(v).update({active:!g.active}).catch(()=>toast('تعذر الحفظ'))}
   else if(k==='inc-del'){if(confirm('حذف هذا الحافز؟'))db.collection('captain_incentives').doc(v).delete().catch(()=>toast('تعذر الحذف'))}});
+</script>
+<script>
+/* المستحقات: فرق خصم أول رحلة لكل كابتن، ويُصرف لرصيده مرة واحدة فقط لكل رحلة */
+(function () {
+  const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = '💵 المستحقات';
+  btn.style.cssText = 'display:none;position:fixed;left:14px;bottom:18px;z-index:40;border:0;border-radius:99px;padding:13px 20px;font:inherit;font-weight:700;background:#16A34A;color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.25)';
+  document.body.appendChild(btn);
+  setInterval(() => { const n = document.getElementById('nav'); btn.style.display = me && n && !n.hidden ? 'block' : 'none'; }, 1000);
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  const num = n => Math.round(n).toLocaleString('en-US') + ' د.ع';
+  let box;
+
+  async function load() {
+    const body = box.querySelector('.d-body'); body.textContent = 'جاري الحساب…';
+    const since = Date.now() - 90 * 864e5;
+    const [rides, log] = await Promise.all([
+      db.collection('rides').where('createdAt', '>=', since).get(),
+      db.collection('captain_balance_log').where('at', '>=', since).get()
+    ]);
+    const paid = new Set(log.docs.map(d => d.id)), by = {};
+    rides.forEach(d => {
+      const r = d.data(), v = Math.round(+r.discountAmount || 0);
+      if (r.status !== 'completed' || !r.captainId || v <= 0 || paid.has('disc_' + d.id)) return;
+      (by[r.captainId] = by[r.captainId] || []).push({ id: d.id, v: v, at: r.completedAt || r.createdAt });
+    });
+    body.innerHTML = Object.keys(by).map(c => {
+      const a = CAPS[c] || {}, list = by[c], total = list.reduce((s, x) => s + x.v, 0);
+      return `<div style="border:1px solid #E5E7EB;border-radius:14px;padding:12px;margin-bottom:10px">
+        <b>${esc(a.name || (APPS[c] || {}).name || c)}</b><br>${list.length} رحلة · <b>${num(total)}</b>
+        <details><summary>التفاصيل</summary>${list.map(x => `<div>${new Date(x.at).toLocaleString('ar-IQ')} · ${num(x.v)}${x.v > 5000 ? ' ⚠️ مبلغ كبير، دقّقه' : ''}</div>`).join('')}</details>
+        <button type="button" data-c="${esc(c)}" style="width:100%;margin-top:8px;padding:12px;border:0;border-radius:12px;background:#16A34A;color:#fff;font:inherit;font-weight:700">صرف للرصيد</button></div>`;
+    }).join('') || '<p>لا توجد مستحقات غير مصروفة في آخر 90 يوماً</p>';
+    body.onclick = async e => {
+      const b = e.target.closest('[data-c]'); if (!b) return;
+      const cap = b.dataset.c, list = by[cap], total = list.reduce((s, x) => s + x.v, 0);
+      if (!confirm('صرف ' + num(total) + ' إلى رصيد الكابتن؟')) return;
+      b.disabled = true; b.textContent = 'جاري الصرف…';
+      try {
+        for (const x of list) {
+          const ref = db.collection('captain_balance_log').doc('disc_' + x.id);
+          await db.runTransaction(async tx => {
+            if ((await tx.get(ref)).exists) return; // صُرفت مسبقاً
+            tx.set(db.collection('captain_wallets').doc(cap), { balance: FV.increment(x.v), updatedAt: new Date().toLocaleString('ar-IQ') }, { merge: true });
+            tx.set(ref, { captainId: cap, amount: x.v, reason: 'فرق خصم أول رحلة', rideId: x.id, by: me.email, at: Date.now() });
+          });
+        }
+        await load();
+      } catch (err) { b.disabled = false; b.textContent = 'تعذر الصرف، حاول مجدداً'; }
+    };
+  }
+
+  btn.onclick = () => {
+    box = document.createElement('div'); box.dir = 'rtl';
+    box.style.cssText = 'position:fixed;inset:0;z-index:100;background:#fff;color:#111827;overflow:auto;padding:16px';
+    box.innerHTML = '<button type="button" style="padding:9px 16px;border:0;border-radius:10px;font:inherit">→ رجوع</button><h3>مستحقات الكباتن</h3><p style="color:#6B7280">فرق خصم أول رحلة. الحوافز وأرباح المحفظة تُعتمد من تبويب طلبات الشحن.</p><div class="d-body"></div>';
+    box.querySelector('button').onclick = () => box.remove();
+    document.body.appendChild(box);
+    load().catch(() => { box.querySelector('.d-body').textContent = 'تعذرت القراءة، تحقق من الاتصال وقواعد Firestore'; });
+  };
+})();
 </script>
 </body>
 </html>
