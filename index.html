@@ -272,7 +272,12 @@ function syncRng(){if(S.online&&!active){rng.setLatLng(pos).setRadius((S.set.rad
 let lastFix=0,gpsErr='',wid=null,firstFix=true,follow=false,lastPush=0;const T0=Date.now();
 const gpsOn=()=>Date.now()-lastFix<120000;
 map.on('dragstart',()=>{follow=false});
-function gotFix(p){lastFix=Date.now();gpsErr='';pos=[p.coords.latitude,p.coords.longitude];me.setLatLng(pos);acc.setLatLng(pos).setRadius(Math.min(p.coords.accuracy||30,150));
+function gotFix(p){lastFix=Date.now();gpsErr='';
+ const acc0=p.coords.accuracy||30,nw=[p.coords.latitude,p.coords.longitude];
+ /* نهمل القراءات الضعيفة والاهتزاز الصغير أثناء الوقوف */
+ if(acc0>60&&Date.now()-goodAt<15000)return;
+ if(acc0<=60)goodAt=Date.now();fixAcc=acc0;
+ if(firstFix||(p.coords.speed||0)>1.5||Math.hypot(...toXY(nw,pos))>Math.min(8,acc0/2))pos=nw;me.setLatLng(pos);acc.setLatLng(pos).setRadius(Math.min(p.coords.accuracy||30,150));
  if(firstFix){firstFix=false;map.setView(pos,16)}else if(follow&&!active&&S.online)map.panTo(pos,{animate:true,duration:.8});
  nav();
  if(Date.now()-lastPush>5000){lastPush=Date.now();if(S.online){Fb.loc(pos[0],pos[1]);if(active&&active.ok!==false)Fb.update(active.r.rideId,{captainLat:pos[0],captainLng:pos[1]})}}
@@ -280,7 +285,7 @@ function gotFix(p){lastFix=Date.now();gpsErr='';pos=[p.coords.latitude,p.coords.
  try{syncRng()}catch(e){}
  window.__pumpNow&&window.__pumpNow()}
 function startGPS(){if(!navigator.geolocation){gpsErr='unsupported';return}if(wid!=null)return;
- wid=navigator.geolocation.watchPosition(gotFix,e=>{if(e.code===1){lastFix=0;gpsErr='denied';if(wid!=null)navigator.geolocation.clearWatch(wid);wid=null}},{enableHighAccuracy:true,maximumAge:5000,timeout:60000})}
+ wid=navigator.geolocation.watchPosition(gotFix,e=>{if(e.code===1){lastFix=0;gpsErr='denied';if(wid!=null)navigator.geolocation.clearWatch(wid);wid=null}},{enableHighAccuracy:true,maximumAge:0,timeout:60000})}
 /* تحديث الموقع باستمرار حتى لو كان الكابتن واقفاً، لكي لا تتأخر الطلبات */
 function refreshFix(){if(!S.online||!navigator.geolocation||Date.now()-lastFix<20000)return;
  navigator.geolocation.getCurrentPosition(gotFix,()=>{},{enableHighAccuracy:true,maximumAge:30000,timeout:15000})}
@@ -321,23 +326,29 @@ function snapRoute(p,pts){let best=null;for(let i=1;i<pts.length;i++){const a=to
   return best}
 function turnCar(){const el=me.getElement&&me.getElement(),c=el&&el.querySelector&&el.querySelector('.mycar');
   if(c)c.style.transform=`rotate(${heading+((map.getBearing&&map.getBearing())||0)}deg)`}
-function nav(){
-  let at=pos;const moved=navPrev?toXY(pos,navPrev):null;
-  if(moved&&Math.hypot(moved[0],moved[1])>6){heading=(Math.atan2(moved[0],moved[1])*180/Math.PI+360)%360;navPrev=pos}else if(!navPrev)navPrev=pos;
-  if(active&&rLine){const s=snapRoute(pos,rLine.getLatLngs().map(x=>Array.isArray(x)?x:[x.lat,x.lng]));
-    if(s&&s.d<40){at=s.at;heading=s.head}}
-  me.setLatLng(at);
+let fixAcc=30,goodAt=0,shown=null,shownHead=0,anim=0;
+function offRoute(){if(!rLine)return false;const s=snapRoute(pos,rLine.getLatLngs().map(x=>Array.isArray(x)?x:[x.lat,x.lng]));return !!s&&s.d>Math.max(45,fixAcc*1.5)}
+function place(at,hd){me.setLatLng(at);heading=hd;
   if(follow){
-    if(map.setBearing)map.setBearing(active?(360-heading)%360:0);
-    if(active){ /* نضع السيارة في الجزء الظاهر فوق القائمة ليبقى الطريق أمامها مرئياً */
-      const size=map.getSize(),top=$('#home').getBoundingClientRect().top||size.y,want=L.point(size.x/2,Math.max(130,90+(top-90)*.65));
+    if(map.setBearing)map.setBearing(active?(360-hd)%360:0);
+    if(active){const size=map.getSize(),top=$('#home').getBoundingClientRect().top||size.y,want=L.point(size.x/2,Math.max(130,90+(top-90)*.65));
       map.setView(map.containerPointToLatLng(map.latLngToContainerPoint(at).add(size.divideBy(2)).subtract(want)),Math.max(map.getZoom(),17),{animate:false})}
   }
   turnCar()}
-me.setIcon(L.divIcon({className:'',iconSize:[36,36],iconAnchor:[18,18],html:'<div class="mycar" style="width:36px;height:36px;filter:drop-shadow(0 2px 3px #0006)"><svg viewBox="0 0 36 36" width="36" height="36"><rect x="9" y="3" width="18" height="30" rx="8" fill="#FBBF24" stroke="#111827" stroke-width="2"/><path d="M12 13q6-4 12 0l-2 4h-8z" fill="#111827"/><rect x="13" y="24" width="10" height="4" rx="1" fill="#111827"/></svg></div>'}));
+function nav(){
+  let at=pos,head=heading;const moved=navPrev?toXY(pos,navPrev):null;
+  if(moved&&Math.hypot(moved[0],moved[1])>4){head=(Math.atan2(moved[0],moved[1])*180/Math.PI+360)%360;navPrev=pos}else if(!navPrev)navPrev=pos;
+  if(active&&rLine){const s=snapRoute(pos,rLine.getLatLngs().map(x=>Array.isArray(x)?x:[x.lat,x.lng]));
+    if(s&&s.d<Math.min(90,Math.max(45,fixAcc*1.5))){at=s.at;head=s.head}}
+  /* حركة ناعمة للسيارة والخريطة من الموقع السابق إلى الجديد */
+  const from=shown||at,h0=shown?shownHead:head,turn=((head-h0+540)%360)-180,t0=performance.now(),id=++anim;
+  const step=t=>{if(id!==anim)return;const k=Math.max(0,Math.min(1,(t-t0)/600));
+    shown=[from[0]+(at[0]-from[0])*k,from[1]+(at[1]-from[1])*k];shownHead=(h0+turn*k+360)%360;place(shown,shownHead);if(k<1)requestAnimationFrame(step)};
+  step(t0)}
+me.setIcon(L.divIcon({className:'',iconSize:[30,56],iconAnchor:[15,28],html:'<div class="mycar" style="width:30px;height:56px;filter:drop-shadow(0 3px 4px #0007)"><svg viewBox="0 0 30 56" width="30" height="56"><defs><linearGradient id="cg" x1="0" x2="1"><stop offset="0" stop-color="#D97706"/><stop offset=".3" stop-color="#FCD34D"/><stop offset=".7" stop-color="#FBBF24"/><stop offset="1" stop-color="#B45309"/></linearGradient></defs><g fill="#111827"><rect x="1" y="11" width="4" height="10" rx="2"/><rect x="25" y="11" width="4" height="10" rx="2"/><rect x="1" y="38" width="4" height="10" rx="2"/><rect x="25" y="38" width="4" height="10" rx="2"/></g><path d="M4 9Q5 2 15 2t11 7l1 9v29q-1 7-12 7T3 47V18z" fill="url(#cg)" stroke="#78350F"/><path d="M3 21l-3 1v3l3-1zM27 21l3 1v3l-3-1z" fill="#B45309"/><path d="M6 20q9-5 18 0l-2 8H8z" fill="#1E293B"/><path d="M8 41h14l2 6q-9 3-18 0z" fill="#1E293B"/><path d="M5 25l2 4v11l-2 4zM25 25l-2 4v11l2 4z" fill="#334155"/><rect x="8" y="29" width="14" height="11" rx="3" fill="#FCD34D"/><rect x="9" y="32" width="12" height="5" rx="1" fill="#fff" stroke="#111827" stroke-width=".8"/><path d="M8 24l5-2" stroke="#fff" stroke-opacity=".5" stroke-width="1.5"/><g fill="#FEF9C3"><rect x="6" y="4" width="5" height="3" rx="1.5"/><rect x="19" y="4" width="5" height="3" rx="1.5"/></g><g fill="#DC2626"><rect x="5" y="50" width="6" height="2.5" rx="1"/><rect x="19" y="50" width="6" height="2.5" rx="1"/></g></svg></div>'}));
 map.on('rotate',turnCar);
 map.getContainer().addEventListener('touchstart',e=>{if(e.touches.length>1)follow=false},{passive:true});
-setInterval(()=>{if(active)nav()},3000);
+setInterval(()=>{if(active&&follow)nav()},1500);
 (function(){const home=$('#home');let mini=false,y0=null;
   const st=document.createElement('style');st.textContent='#home .grip{height:30px;margin:-14px 0 4px;touch-action:none;cursor:grab;display:flex;align-items:center;justify-content:center}#home .grip::before{content:"";width:46px;height:5px;border-radius:9px;background:#CBD5E1}#home.mini .card{max-height:122px;overflow:hidden}';document.head.appendChild(st);
   const sync=()=>{const card=home.querySelector('.card');if(!active){home.classList.remove('mini');mini=false;return}
@@ -370,7 +381,7 @@ function syncRoute(){
  if(!dMk2&&r.dropLL)dMk2=L.marker(r.dropLL,{icon:pinIcon('🏁')}).addTo(map);
  if(!tg){if(rLine){map.removeLayer(rLine);rLine=null}rtTxt='لا توجد وجهة محددة لهذه الرحلة';setRt();return}
  const L0=lastRoute,moved=L0.from?dist(L0.from,pos):1e9;
- if(key===L0.key&&moved<100&&Date.now()-L0.t<60000)return;
+ if(key===L0.key&&moved<60&&Date.now()-L0.t<45000&&!(offRoute()&&Date.now()-L0.t>5000))return;
  const fresh=key!==L0.key;lastRoute={t:Date.now(),from:pos.slice(),key};
  fetchRoute(pos,tg).then(res=>{if(!active||lastRoute.key!==key)return;
   const pts=res?res.pts:[pos,tg];
