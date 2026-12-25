@@ -261,7 +261,12 @@ const beep=()=>{if(!S.set.sound)return;try{const c=new(window.AudioContext||wind
 
 /* الخريطة */
 const map=L.map('map',{zoomControl:false,attributionControl:false,rotate:true,touchRotate:true,rotateControl:false,bearing:0}).setView([33.3152,44.3661],15);
-L.tileLayer('https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=d5877ff0b4974f3f84ccabaf4a4496c8',{maxZoom:18,attribution:'© Geoapify © OpenStreetMap'}).addTo(map);
+const fastNet=!navigator.connection||navigator.connection.effectiveType==='4g';
+const tiles=L.tileLayer('https://maps.geoapify.com/v1/tile/osm-liberty/{z}/{x}/{y}'+(fastNet&&L.Browser.retina?'@2x':'')+'.png?apiKey=d5877ff0b4974f3f84ccabaf4a4496c8',{maxZoom:19,keepBuffer:6,updateWhenIdle:false,updateWhenZooming:false,attribution:'© Geoapify © OpenStreetMap'}).addTo(map);
+let tileErrs=0;tiles.on('tileerror',ev=>{const img=ev.tile;
+ if(!img.dataset.retry){img.dataset.retry=1;setTimeout(()=>{img.src=img.src},2500)}
+ if(++tileErrs===24){tiles.setUrl('https://tile.openstreetmap.org/{z}/{x}/{y}.png')}});
+tiles.on('load',()=>{tileErrs=0});
 let pos=[33.3152,44.3661],pick=false,dmk=null;
 const me=L.marker(pos,{icon:L.divIcon({className:'',html:'<div style="font-size:30px;filter:drop-shadow(0 2px 3px #0006)">🚕</div>',iconSize:[34,34],iconAnchor:[17,17]})}).addTo(map);
 /* ===== GPS: تتبع حي للموقع ===== */
