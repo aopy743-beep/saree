@@ -134,6 +134,7 @@ button:focus-visible{outline:3px solid var(--org);outline-offset:2px}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js"></script>
 <!-- Firebase (نسخة compat) -->
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -259,7 +260,7 @@ let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show
 const beep=()=>{if(!S.set.sound)return;try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.frequency.value=880;g.gain.value=.2;o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.3)}catch(e){}};
 
 /* الخريطة */
-const map=L.map('map',{zoomControl:false,attributionControl:false}).setView([33.3152,44.3661],15);
+const map=L.map('map',{zoomControl:false,attributionControl:false,rotate:true,touchRotate:true,rotateControl:false,bearing:0}).setView([33.3152,44.3661],15);
 L.tileLayer('https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=d5877ff0b4974f3f84ccabaf4a4496c8',{maxZoom:18,attribution:'© Geoapify © OpenStreetMap'}).addTo(map);
 let pos=[33.3152,44.3661],pick=false,dmk=null;
 const me=L.marker(pos,{icon:L.divIcon({className:'',html:'<div style="font-size:30px;filter:drop-shadow(0 2px 3px #0006)">🚕</div>',iconSize:[34,34],iconAnchor:[17,17]})}).addTo(map);
@@ -272,7 +273,8 @@ let lastFix=0,gpsErr='',wid=null,firstFix=true,follow=false,lastPush=0;const T0=
 const gpsOn=()=>Date.now()-lastFix<120000;
 map.on('dragstart',()=>{follow=false});
 function gotFix(p){lastFix=Date.now();gpsErr='';pos=[p.coords.latitude,p.coords.longitude];me.setLatLng(pos);acc.setLatLng(pos).setRadius(Math.min(p.coords.accuracy||30,150));
- if(firstFix){firstFix=false;map.setView(pos,16)}else if(follow&&(active||S.online))map.panTo(pos,{animate:true,duration:.8});
+ if(firstFix){firstFix=false;map.setView(pos,16)}else if(follow&&!active&&S.online)map.panTo(pos,{animate:true,duration:.8});
+ nav();
  if(Date.now()-lastPush>5000){lastPush=Date.now();if(S.online){Fb.loc(pos[0],pos[1]);if(active&&active.ok!==false)Fb.update(active.r.rideId,{captainLat:pos[0],captainLng:pos[1]})}}
  if(active){checkArrive();syncRoute()}
  try{syncRng()}catch(e){}
@@ -309,6 +311,41 @@ ntfBtn.onclick=()=>{const help=()=>toast('الإشعارات محظورة: اض�
     if(navigator.serviceWorker)navigator.serviceWorker.ready.then(g=>g.showNotification('✓ تم تفعيل الإشعارات',o)).catch(()=>{});
     toast('تم تفعيل الإشعارات ✓')})};
 ntfSync();setInterval(ntfSync,2000);
+/* ===== الملاحة: دوران الخريطة، السيارة على المسار، وقائمة الرحلة القابلة للإنزال ===== */
+let heading=0,navPrev=null;
+const toXY=(p,o)=>[(p[1]-o[1])*111320*Math.cos(o[0]*Math.PI/180),(p[0]-o[0])*110540];
+/* أقرب نقطة على المسار: البعد بالأمتار، النقطة، واتجاه الشارع عندها */
+function snapRoute(p,pts){let best=null;for(let i=1;i<pts.length;i++){const a=toXY(pts[i-1],p),b=toXY(pts[i],p),dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy;if(!l)continue;
+  const t=Math.max(0,Math.min(1,-(a[0]*dx+a[1]*dy)/l)),d=Math.hypot(a[0]+t*dx,a[1]+t*dy);
+  if(!best||d<best.d)best={d,at:[pts[i-1][0]+(pts[i][0]-pts[i-1][0])*t,pts[i-1][1]+(pts[i][1]-pts[i-1][1])*t],head:(Math.atan2(dx,dy)*180/Math.PI+360)%360}}
+  return best}
+function turnCar(){const el=me.getElement&&me.getElement(),c=el&&el.querySelector&&el.querySelector('.mycar');
+  if(c)c.style.transform=`rotate(${heading+((map.getBearing&&map.getBearing())||0)}deg)`}
+function nav(){
+  let at=pos;const moved=navPrev?toXY(pos,navPrev):null;
+  if(moved&&Math.hypot(moved[0],moved[1])>6){heading=(Math.atan2(moved[0],moved[1])*180/Math.PI+360)%360;navPrev=pos}else if(!navPrev)navPrev=pos;
+  if(active&&rLine){const s=snapRoute(pos,rLine.getLatLngs().map(x=>Array.isArray(x)?x:[x.lat,x.lng]));
+    if(s&&s.d<40){at=s.at;heading=s.head}}
+  me.setLatLng(at);
+  if(follow){
+    if(map.setBearing)map.setBearing(active?(360-heading)%360:0);
+    if(active){ /* نضع السيارة في الجزء الظاهر فوق القائمة ليبقى الطريق أمامها مرئياً */
+      const size=map.getSize(),top=$('#home').getBoundingClientRect().top||size.y,want=L.point(size.x/2,Math.max(130,90+(top-90)*.65));
+      map.setView(map.containerPointToLatLng(map.latLngToContainerPoint(at).add(size.divideBy(2)).subtract(want)),Math.max(map.getZoom(),17),{animate:false})}
+  }
+  turnCar()}
+me.setIcon(L.divIcon({className:'',iconSize:[36,36],iconAnchor:[18,18],html:'<div class="mycar" style="width:36px;height:36px;filter:drop-shadow(0 2px 3px #0006)"><svg viewBox="0 0 36 36" width="36" height="36"><rect x="9" y="3" width="18" height="30" rx="8" fill="#FBBF24" stroke="#111827" stroke-width="2"/><path d="M12 13q6-4 12 0l-2 4h-8z" fill="#111827"/><rect x="13" y="24" width="10" height="4" rx="1" fill="#111827"/></svg></div>'}));
+map.on('rotate',turnCar);
+map.getContainer().addEventListener('touchstart',e=>{if(e.touches.length>1)follow=false},{passive:true});
+setInterval(()=>{if(active)nav()},3000);
+(function(){const home=$('#home');let mini=false,y0=null;
+  const st=document.createElement('style');st.textContent='#home .grip{height:30px;margin:-14px 0 4px;touch-action:none;cursor:grab;display:flex;align-items:center;justify-content:center}#home .grip::before{content:"";width:46px;height:5px;border-radius:9px;background:#CBD5E1}#home.mini .card{max-height:122px;overflow:hidden}';document.head.appendChild(st);
+  const sync=()=>{const card=home.querySelector('.card');if(!active){home.classList.remove('mini');mini=false;return}
+    if(card&&!card.querySelector('.grip'))card.insertAdjacentHTML('afterbegin','<div class="grip"></div>');home.classList.toggle('mini',mini)};
+  new MutationObserver(sync).observe(home,{childList:true});
+  home.addEventListener('pointerdown',e=>{const g=e.target.closest('.grip');if(!g)return;y0=e.clientY;try{g.setPointerCapture(e.pointerId)}catch(x){}});
+  home.addEventListener('pointerup',e=>{if(y0===null)return;const d=e.clientY-y0;y0=null;mini=Math.abs(d)<8?!mini:d>0;sync();if(active&&follow)nav()});
+})();
 function requestGps(then){if(!navigator.geolocation)return toast('المتصفح لا يدعم تحديد الموقع');
  navigator.geolocation.getCurrentPosition(p=>{gotFix(p);startGPS();toast('تم تفعيل الموقع ✓');if(then)then()},
   e=>{gpsErr=e.code===1?'denied':'fail';needGps(e.code===1?'تم رفض إذن الموقع.':'تعذر تحديد موقعك. تأكد من تشغيل GPS وأنك في مكان مفتوح.')},{enableHighAccuracy:true,timeout:12000})}
@@ -348,7 +385,7 @@ function checkArrive(){if(!active||active.step!==0||!active.r.pickLL)return;if(d
 map.on('click',e=>{if(!pick)return;pick=false;S.dest=[+e.latlng.lat.toFixed(5),+e.latlng.lng.toFixed(5)];save();drawDest();toast('تم تحديد نقطة الوصول')});
 function drawDest(){if(dmk){map.removeLayer(dmk);dmk=null}if(S.dest)dmk=L.marker(S.dest).addTo(map);$('#chDest').classList.toggle('sel',!!S.dest);$('#chDest').textContent=S.dest?'⭐ إلغاء نقطة الوصول':'⭐ نقطة الوصول';$('#chGov').classList.toggle('sel',!!S.gov);$('#chGov').textContent='🛣️ '+(S.gov?'إلى '+S.gov:'بين المحافظات')}
 $('#chDest').onclick=()=>{if(S.dest){S.dest=null;save();drawDest();return toast('تم الإلغاء')}pick=true;go('home');toast('اضغط على الخريطة لتحديد الوجهة')};
-$('#loc').onclick=()=>{follow=true;if(gpsOn())map.setView(pos,16);else needGps()};
+$('#loc').onclick=()=>{follow=true;if(gpsOn()){map.setView(pos,16);nav()}else needGps()};
 
 /* نوافذ */
 const modal=(h,b)=>{$('#modal').classList.remove('min');$('#reqPill').classList.remove('show');$('#mb').innerHTML=h;$('#modal').classList.add('show');if(!(history.state&&history.state.m)){try{history.pushState({m:1,p:curP},'')}catch(e){}}if(b)b($('#mb'))};const closeM=()=>{const m=$('#modal');if(!m.classList.contains('show'))return;m.classList.remove('show','min');$('#reqPill').classList.remove('show');if(history.state&&history.state.m){skipPop=true;history.back()}};$('#modal').onclick=e=>{if(e.target.id==='modal'&&!lock)closeM()};
@@ -677,5 +714,6 @@ draw();setTimeout(()=>toast(Fb.ready?'متصل بـ Firebase · v6':'وضع تج
 <script>
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(e=>console.warn('SW:',e)));
 </script>
+<script src="saree-otp.js?v=1" data-app="captain"></script>
 </body>
 </html>
