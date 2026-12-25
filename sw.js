@@ -1,5 +1,5 @@
 // غيّر رقم الإصدار عند كل تحديث للملفات ليحصل الكباتن على النسخة الجديدة
-const V = 'captain-v39';
+const V = 'captain-v40';
 const SHELL = ['./', './index.html', './manifest.json', './taxi-fast-icon-192.png', './taxi-fast-icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'];
@@ -17,8 +17,30 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k))))
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== 'saree-map-v1').map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
+});
+
+// حفظ بلاطات الخارطة على الهاتف: تظهر فوراً عند الرجوع لنفس المنطقة
+const MAP_CACHE = 'saree-map-v1', MAP_HOSTS = ['maps.geoapify.com', 'tiles.openfreemap.org'];
+let mapPuts = 0;
+self.addEventListener('fetch', e => {
+  const r = e.request, u = new URL(r.url);
+  if (r.method !== 'GET' || !MAP_HOSTS.includes(u.hostname)) return;
+  const fixed = /\.(png|pbf)$/.test(u.pathname); // البلاطات والخطوط لا تتغير، أما ملفات الإعداد فتُحدَّث بالخلفية
+  e.respondWith(caches.open(MAP_CACHE).then(c => c.match(r).then(hit => {
+    if (hit && fixed) return hit;
+    const net = fetch(r).then(res => {
+      if (res.ok) {
+        c.put(r, res.clone()).catch(() => {});
+        if (++mapPuts % 100 === 0) c.keys().then(k => k.slice(0, Math.max(0, k.length - 900)).forEach(x => c.delete(x)));
+      }
+      return res;
+    });
+    if (!hit) return net;
+    e.waitUntil(net.catch(() => {}));
+    return hit;
+  })));
 });
 
 self.addEventListener('fetch', e => {
