@@ -135,6 +135,9 @@ button:focus-visible{outline:3px solid var(--org);outline-offset:2px}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<script>try{maplibregl.setRTLTextPlugin("https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js",true)}catch(e){}</script>
 <!-- Firebase (نسخة compat) -->
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -260,9 +263,9 @@ let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show
 const beep=()=>{if(!S.set.sound)return;try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.frequency.value=880;g.gain.value=.2;o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.3)}catch(e){}};
 
 /* الخريطة */
-const map=L.map('map',{zoomControl:false,attributionControl:false,rotate:true,touchRotate:true,rotateControl:false,bearing:0}).setView([33.3152,44.3661],15);
+const map=L.map('map',{zoomControl:false,attributionControl:false,rotate:true,touchRotate:true,rotateControl:false,bearing:0,zoomAnimation:false,renderer:L.svg({padding:1})}).setView([33.3152,44.3661],15);
 const fastNet=!navigator.connection||navigator.connection.effectiveType==='4g';
-const tiles=L.tileLayer('https://maps.geoapify.com/v1/tile/osm-liberty/{z}/{x}/{y}'+(fastNet&&L.Browser.retina?'@2x':'')+'.png?apiKey=d5877ff0b4974f3f84ccabaf4a4496c8',{maxZoom:19,keepBuffer:6,updateWhenIdle:false,updateWhenZooming:false,attribution:'© Geoapify © OpenStreetMap'}).addTo(map);
+const tiles=L.tileLayer('https://maps.geoapify.com/v1/tile/osm-liberty/{z}/{x}/{y}'+(fastNet&&L.Browser.retina?'@2x':'')+'.png?apiKey=d5877ff0b4974f3f84ccabaf4a4496c8',{maxZoom:19,keepBuffer:6,updateWhenIdle:false,updateWhenZooming:false,attribution:'© Geoapify © OpenStreetMap'});
 let tileErrs=0;tiles.on('tileerror',ev=>{const img=ev.tile;
  if(!img.dataset.retry){img.dataset.retry=1;setTimeout(()=>{img.src=img.src},2500)}
  if(++tileErrs===24){tiles.setUrl('https://tile.openstreetmap.org/{z}/{x}/{y}.png')}});
@@ -362,6 +365,64 @@ setInterval(()=>{if(active&&follow)nav()},1500);
   home.addEventListener('pointerdown',e=>{const g=e.target.closest('.grip');if(!g)return;y0=e.clientY;try{g.setPointerCapture(e.pointerId)}catch(x){}});
   home.addEventListener('pointerup',e=>{if(y0===null)return;const d=e.clientY-y0;y0=null;mini=Math.abs(d)<8?!mini:d>0;sync();if(active&&follow)nav()});
 })();
+/* ===== خارطة OpenFreeMap مثل تطبيق الزبون، والمسار مرسوم داخلها فيبقى على الشارع ===== */
+let gl=null,glReady=false,glSig='';
+function glSync(){if(!gl)return;const c=map.getCenter();gl.jumpTo({center:[c.lng,c.lat],zoom:map.getZoom()-1,bearing:(360-((map.getBearing&&map.getBearing())||0))%360})}
+function glRoute(){if(!glReady)return;
+  const pts=rLine&&map.hasLayer(rLine)?rLine.getLatLngs().map(x=>Array.isArray(x)?[x[1],x[0]]:[x.lng,x.lat]):[];
+  if(rLine)rLine.setStyle({opacity:0});
+  const sig=pts.length+':'+pts[0]+':'+pts[pts.length-1];if(sig===glSig)return;glSig=sig;
+  gl.getSource('route').setData({type:'Feature',geometry:{type:'LineString',coordinates:pts}})}
+function rasterFallback(){if(gl){try{gl.remove()}catch(e){}gl=null}const d=document.getElementById('glmap');if(d)d.remove();glReady=false;if(!map.hasLayer(tiles))tiles.addTo(map);if(rLine)rLine.setStyle({opacity:1})}
+(function(){
+  if(!window.maplibregl)return rasterFallback();
+  const d=document.createElement('div');d.id='glmap';map.getContainer().prepend(d);
+  d.style.cssText='position:absolute;inset:0;z-index:0;pointer-events:none';
+  try{const c=map.getCenter()||{lat:33.315,lng:44.366};
+    gl=new maplibregl.Map({container:d,style:'https://tiles.openfreemap.org/styles/liberty',center:[c.lng,c.lat],zoom:(map.getZoom()||15)-1,interactive:false,fadeDuration:0})}catch(e){return rasterFallback()}
+  const timer=setTimeout(()=>{if(!glReady)rasterFallback()},15000);
+  gl.on('load',()=>{clearTimeout(timer);glReady=true;
+    gl.getStyle().layers.forEach(l=>{const t=l.layout&&l.layout['text-field'];if(l.type==='symbol'&&t&&JSON.stringify(t).includes('name'))gl.setLayoutProperty(l.id,'text-field',['coalesce',['get','name:ar'],['get','name']])});
+    gl.addSource('route',{type:'geojson',data:{type:'Feature',geometry:{type:'LineString',coordinates:[]}}});
+    gl.addLayer({id:'route',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#FF7A1A','line-width':7}});
+    glSync();glRoute()});
+  map.on('move zoom rotate viewreset',glSync);
+  map.on('resize',()=>{gl&&gl.resize();glSync()});
+  setInterval(()=>{if(!gl)return;const cv=gl.getCanvas();if(d.clientWidth&&Math.abs(cv.clientWidth-d.clientWidth)>1){gl.resize();glSync()}glRoute()},400);
+})();
+
+/* ===== المحادثة: استماع طوال الرحلة، عدّاد على الأيقونة، وإرسال سريع ===== */
+(function(){
+  const base=()=>'https://firestore.googleapis.com/v1/projects/'+firebaseConfig.projectId+'/databases/(default)/documents/rides/';
+  const liveWatch=Fb.watchMsgs,liveSend=Fb.sendMsg;
+  let ride=null,un=null,view=null,unread=0,lastCust=0,pulling=false,ticks=0;const msgs=new Map();
+  const list=()=>[...msgs.values()].sort((a,b)=>a.createdAt-b.createdAt);
+  const isOpen=()=>!!document.querySelector('#modal.show #cm');
+  function badge(){const b=$('#tm');if(!b)return;if(isOpen())unread=0;let s=b.querySelector('.cbadge');
+    if(!unread){if(s)s.remove();return}
+    if(!s){b.style.position='relative';s=document.createElement('span');s.className='cbadge';s.style.cssText='position:absolute;top:-6px;right:-6px;min-width:22px;height:22px;border-radius:11px;background:#DC2626;color:#fff;font-size:12px;font-weight:800;line-height:22px';b.appendChild(s)}
+    s.textContent=unread}
+  function merge(a){let fresh=null;a.forEach(m=>{const k=m.sender+'|'+m.createdAt+'|'+m.text;if(msgs.has(k))return;msgs.set(k,m);
+      if(m.sender==='customer'){lastCust=Math.max(lastCust,m.createdAt);if(!isOpen()){unread++;fresh=m}}});
+    if(view)view(list());
+    if(fresh){toast('💬 رسالة من الزبون: '+esc(String(fresh.text).slice(0,60)));beep();if(navigator.vibrate)navigator.vibrate([200,100,200]);
+      if('Notification' in window&&Notification.permission==='granted'&&navigator.serviceWorker)navigator.serviceWorker.ready.then(g=>g.showNotification('💬 رسالة من الزبون',{body:String(fresh.text).slice(0,80),tag:'chat-'+ride,renotify:true,icon:'taxi-fast-icon-192.png'})).catch(()=>{})}
+    badge()}
+  function pull(){if(!ride||pulling||!navigator.onLine)return;pulling=true;const id=ride,ac=new AbortController(),t=setTimeout(()=>ac.abort(),8000);
+    fetch(base()+id+':runQuery?key='+firebaseConfig.apiKey,{method:'POST',cache:'no-store',signal:ac.signal,body:JSON.stringify({structuredQuery:{from:[{collectionId:'messages'}],where:{fieldFilter:{field:{fieldPath:'createdAt'},op:'GREATER_THAN',value:{integerValue:String(lastCust)}}},limit:30}})})
+    .then(r=>r.ok?r.json():[]).then(rows=>{if(id!==ride)return;merge(rows.filter(x=>x.document).map(x=>{const f=x.document.fields;return{sender:f.sender.stringValue,text:f.text.stringValue,createdAt:+(f.createdAt.integerValue||f.createdAt.doubleValue)}}))})
+    .catch(()=>{}).then(()=>{clearTimeout(t);pulling=false})}
+  Fb.watchMsgs=(id,cb)=>{view=cb;unread=0;setTimeout(()=>{if(view===cb)cb(list())},0);badge();return()=>{view=null}};
+  Fb.sendMsg=(id,text)=>{if(!Fb.ready||!id||!text)return;const m={sender:'captain',text:String(text).slice(0,300),createdAt:Date.now()},doc='c'+m.createdAt;
+    merge([m]);
+    fetch(base()+id+'/messages/'+doc+'?key='+firebaseConfig.apiKey,{method:'PATCH',body:JSON.stringify({fields:{sender:{stringValue:m.sender},text:{stringValue:m.text},createdAt:{integerValue:String(m.createdAt)}}})})
+    .then(r=>{if(!r.ok)throw r.status}).catch(()=>liveSend(id,text))};
+  setInterval(()=>{const id=active&&active.r&&active.r.rideId||null;
+    if(id!==ride){if(un)un();un=null;ride=id;msgs.clear();unread=0;lastCust=0;view=null;if(id)un=liveWatch(id,merge)}
+    if(ride&&!un)un=liveWatch(ride,merge);
+    if(++ticks%3===0)pull();badge()},1000);
+})();
+
 function requestGps(then){if(!navigator.geolocation)return toast('المتصفح لا يدعم تحديد الموقع');
  navigator.geolocation.getCurrentPosition(p=>{gotFix(p);startGPS();toast('تم تفعيل الموقع ✓');if(then)then()},
   e=>{gpsErr=e.code===1?'denied':'fail';needGps(e.code===1?'تم رفض إذن الموقع.':'تعذر تحديد موقعك. تأكد من تشغيل GPS وأنك في مكان مفتوح.')},{enableHighAccuracy:true,timeout:12000})}
