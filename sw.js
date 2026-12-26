@@ -1,5 +1,5 @@
 // غيّر رقم الإصدار عند كل تحديث للملفات ليحصل الكباتن على النسخة الجديدة
-const V = 'captain-v42';
+const V = 'captain-v44';
 const SHELL = ['./', './index.html', './manifest.json', './captain-192.png', './captain-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'];
