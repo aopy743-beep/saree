@@ -4,12 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>سريع كابتن</title>
-<link rel="manifest" href="manifest.json">
+<link rel="manifest" href="manifest.json?v=2">
 <meta name="theme-color" content="#111827">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="تكسي سريع">
-<link rel="apple-touch-icon" href="taxi-fast-icon-192.png">
+<meta name="apple-mobile-web-app-title" content="سريع كابتن">
+<link rel="apple-touch-icon" href="captain-192.png">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -320,7 +320,7 @@ const ntfSync=()=>{ntfBtn.style.display=('Notification' in window&&Notification.
 ntfBtn.onclick=()=>{const help=()=>toast('الإشعارات محظورة: اضغط القفل بجانب الرابط ← الأذونات ← الإشعارات ← سماح');
   if(Notification.permission==='denied')return help();
   Notification.requestPermission().then(p=>{ntfSync();if(p!=='granted')return help();
-    const o={body:'ستصلك الطلبات الجديدة هنا',icon:'taxi-fast-icon-192.png',vibrate:[200,100,200]};
+    const o={body:'ستصلك الطلبات الجديدة هنا',icon:'captain-192.png',vibrate:[200,100,200]};
     if(navigator.serviceWorker)navigator.serviceWorker.ready.then(g=>g.showNotification('✓ تم تفعيل الإشعارات',o)).catch(()=>{});
     toast('تم تفعيل الإشعارات ✓')})};
 ntfSync();setInterval(ntfSync,2000);
@@ -406,7 +406,7 @@ function rasterFallback(){if(gl){try{gl.remove()}catch(e){}gl=null}const d=docum
       if(m.sender==='customer'){lastCust=Math.max(lastCust,m.createdAt);if(!isOpen()){unread++;fresh=m}}});
     if(view)view(list());
     if(fresh){toast('💬 رسالة من الزبون: '+esc(String(fresh.text).slice(0,60)));beep();if(navigator.vibrate)navigator.vibrate([200,100,200]);
-      if('Notification' in window&&Notification.permission==='granted'&&navigator.serviceWorker)navigator.serviceWorker.ready.then(g=>g.showNotification('💬 رسالة من الزبون',{body:String(fresh.text).slice(0,80),tag:'chat-'+ride,renotify:true,icon:'taxi-fast-icon-192.png'})).catch(()=>{})}
+      if('Notification' in window&&Notification.permission==='granted'&&navigator.serviceWorker)navigator.serviceWorker.ready.then(g=>g.showNotification('💬 رسالة من الزبون',{body:String(fresh.text).slice(0,80),tag:'chat-'+ride,renotify:true,icon:'captain-192.png'})).catch(()=>{})}
     badge()}
   function pull(){if(!ride||pulling||!navigator.onLine)return;pulling=true;const id=ride,ac=new AbortController(),t=setTimeout(()=>ac.abort(),8000);
     fetch(base()+id+':runQuery?key='+firebaseConfig.apiKey,{method:'POST',cache:'no-store',signal:ac.signal,body:JSON.stringify({structuredQuery:{from:[{collectionId:'messages'}],where:{fieldFilter:{field:{fieldPath:'createdAt'},op:'GREATER_THAN',value:{integerValue:String(lastCust)}}},limit:30}})})
@@ -773,7 +773,7 @@ function toggleOff(){S.online=false;S.onMs+=Date.now()-(S.since||Date.now());S.s
 const CaptainApp=window.CaptainApp={
  onExit(){toast('العودة إلى الصفحة الرئيسية')},
  setProfile(p){Object.assign(S.profile,p);save()},
- bgAlert(r){if(alerted[r.rideId]||S.set.sound===false)return;alerted[r.rideId]=1;if(!('Notification' in window)||Notification.permission!=='granted')return;const km=(r.pickLL&&pos)?(dist(pos,r.pickLL)/1000).toFixed(1):'';const o={body:fmt(r.fare)+' د.ع'+(km?' · يبعد '+km+' كم':''),tag:'req-'+r.rideId,renotify:true,requireInteraction:true,vibrate:[400,200,400,200,800],icon:'taxi-fast-icon-192.png',data:{rideId:r.rideId}};try{if(navigator.serviceWorker&&navigator.serviceWorker.ready)navigator.serviceWorker.ready.then(g=>g.showNotification('🚖 طلب جديد',o));else new Notification('🚖 طلب جديد',o)}catch(e){}},
+ bgAlert(r){if(alerted[r.rideId]||S.set.sound===false)return;alerted[r.rideId]=1;if(!('Notification' in window)||Notification.permission!=='granted')return;const km=(r.pickLL&&pos)?(dist(pos,r.pickLL)/1000).toFixed(1):'';const o={body:fmt(r.fare)+' د.ع'+(km?' · يبعد '+km+' كم':''),tag:'req-'+r.rideId,renotify:true,requireInteraction:true,vibrate:[400,200,400,200,800],icon:'captain-192.png',data:{rideId:r.rideId}};try{if(navigator.serviceWorker&&navigator.serviceWorker.ready)navigator.serviceWorker.ready.then(g=>g.showNotification('🚖 طلب جديد',o));else new Notification('🚖 طلب جديد',o)}catch(e){}},
     keep(on){try{if(on){if('Notification' in window&&Notification.permission==='default')Notification.requestPermission();if(!KA){KA=new Audio(mkSil());KA.loop=true;KA.volume=.05}KA.play().catch(()=>{})}else if(KA)KA.pause()}catch(e){}},
     busy(){return !!(active||accepting||req)},
     pick(list){if(!pos||active||accepting)return null;const R=(S.set.radius||3)*1000;let best=null,bd=1e12;for(const r of list){if(!r.pickLL)continue;if(r.pay==='المحفظة'||(r.pay==='نقداً'&&!S.set.cash))continue;if(S.skip&&S.skip[r.rideId])continue;{const a=r.alive||r.ts;if(!a||Date.now()-a>180000)continue}const d=dist(pos,r.pickLL);if(d<=R&&d<bd){bd=d;best=r}}return best}, cancelReq(id){if(req&&req.rideId===id){skipWhy='gone';dismiss();toast('لم يعد الطلب متاحاً (أُلغي أو قُبل)')}}, pushRequest(r){if(req||active||accepting||!gpsOn())return false;if(r.pay==='المحفظة'||(r.pay==='نقداً'&&!S.set.cash))return true;r.id=++rid;r.pickLL=r.pickLL||pos;r.dropLL=r.dropLL||(r.rideId?null:jit());if(r.rideId&&r.pickLL){const dm=dist(pos,r.pickLL);r.min=Math.max(1,Math.round(dm/500));r.dkm=(dm/1000).toFixed(1);r.dtxt=fd(dm)}req=r;showReq();return true}
