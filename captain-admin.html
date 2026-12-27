@@ -513,5 +513,27 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-x]');if(!b
   };
 })();
 </script>
+<script>
+/* زر فحص الصلاحيات: يوضح بأي حساب ترى قاعدة البيانات هذه الجلسة */
+(function () {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = '🔍 فحص الصلاحيات';
+  b.style.cssText = 'position:fixed;right:14px;bottom:18px;z-index:40;border:0;border-radius:99px;padding:13px 18px;font:inherit;font-weight:700;background:#0F172A;color:#fff';
+  document.body.appendChild(b);
+  b.onclick = async () => {
+    const out = [], u = auth && auth.currentUser;
+    out.push('المشروع: ' + firebaseConfig.projectId);
+    if (!u) return alert(out.concat('غير مسجل الدخول').join('\n'));
+    try {
+      const t = await u.getIdTokenResult(true);
+      out.push('الإيميل في الرمز: [' + t.claims.email + ']', 'طريقة الدخول: ' + t.signInProvider);
+    } catch (e) { out.push('تعذر تحديث رمز الدخول: ' + (e.code || e.message)); }
+    for (const c of ['captain_events', 'ratings', 'recharge_receipts']) {
+      try { await db.collection(c).limit(1).get({ source: 'server' }); out.push(c + ': مسموح ✓'); }
+      catch (e) { out.push(c + ': ' + (e.code || e.message)); }
+    }
+    alert(out.join('\n'));
+  };
+})();
+</script>
 </body>
 </html>
