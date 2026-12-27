@@ -450,10 +450,13 @@ function rqAct(id,ok){
       const tail=x=>String(x).replace(/\D/g,'').slice(-10);
       const other=Object.keys(RAW).find(k=>tail(k)===tail(r.capId));
       const names=Object.keys(RAW).map(k=>k+' — '+(RAW[k].name||'بلا اسم')+' ('+(RAW[k].status||'?')+')').join('\n')||'لا شيء';
-      if(other&&confirm('الطلب للرمز '+r.capId+' وليس له ملف.\nيوجد ملف بنفس الهاتف: '+other+' — '+(RAW[other].name||'')+'\n\nتطبيق الطلب على هذا الملف؟')){
-        const t=db.collection('captains').doc(other);
+      if(other&&confirm('التطبيق يستخدم الرمز '+r.capId+' وليس له ملف.\nالملف القديم بنفس الهاتف: '+other+' — '+(RAW[other].name||'')+'\n\nنقل الملف إلى الرمز الجديد وتطبيق الطلب؟')){
         const u=r.type==='delete'?{status:'closed',online:false,closedAt:Date.now(),closedBy:me.email}:Object.assign({},r.changes||{},{editedAt:Date.now()});
-        t.update(u).then(done).then(()=>toast('تم التنفيذ على '+other)).catch(rqErr);
+        const col=db.collection('captains');
+        db.collection('captain_docs').doc(other).get().then(d=>d.exists?db.collection('captain_docs').doc(r.capId).set(Object.assign({},d.data(),r.photo?{car:r.photo}:{}),{merge:true}):null)
+        .then(()=>col.doc(r.capId).set(Object.assign({},RAW[other],u,{movedFrom:other})))
+        .then(()=>col.doc(other).update({status:'closed',online:false,note:'نُقل إلى '+r.capId}))
+        .then(done).then(()=>toast('تم النقل والتنفيذ')).catch(rqErr);
       }else if(confirm('ملفات الكباتن الموجودة:\n'+names+'\n\nإغلاق هذا الطلب دون تعديل؟'))
         db.collection('captain_requests').doc(id).update({status:'rejected',adminNote:'ملف الكابتن غير موجود',reviewedAt:Date.now(),reviewedBy:me.email}).then(()=>toast('أُغلق الطلب')).catch(rqErr);
       return}
