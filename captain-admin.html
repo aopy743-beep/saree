@@ -446,7 +446,15 @@ function rqAct(id,ok){
   const ref=db.collection('captains').doc(r.capId);let p;
   ref.get({source:'server'}).then(snap=>{
     if(!snap.exists){
-      if(confirm('ملف الكابتن غير موجود: '+r.capId+'\nالملفات الموجودة: '+(Object.keys(CAPS).join(' ، ')||'لا شيء')+'\n\nهل تريد إغلاق هذا الطلب دون تعديل؟'))
+      // نبحث عن ملف كابتن حقيقي بنفس رقم الهاتف (آخر 10 أرقام) برمز آخر
+      const tail=x=>String(x).replace(/\D/g,'').slice(-10);
+      const other=Object.keys(RAW).find(k=>tail(k)===tail(r.capId));
+      const names=Object.keys(RAW).map(k=>k+' — '+(RAW[k].name||'بلا اسم')+' ('+(RAW[k].status||'?')+')').join('\n')||'لا شيء';
+      if(other&&confirm('الطلب للرمز '+r.capId+' وليس له ملف.\nيوجد ملف بنفس الهاتف: '+other+' — '+(RAW[other].name||'')+'\n\nتطبيق الطلب على هذا الملف؟')){
+        const t=db.collection('captains').doc(other);
+        const u=r.type==='delete'?{status:'closed',online:false,closedAt:Date.now(),closedBy:me.email}:Object.assign({},r.changes||{},{editedAt:Date.now()});
+        t.update(u).then(done).then(()=>toast('تم التنفيذ على '+other)).catch(rqErr);
+      }else if(confirm('ملفات الكباتن الموجودة:\n'+names+'\n\nإغلاق هذا الطلب دون تعديل؟'))
         db.collection('captain_requests').doc(id).update({status:'rejected',adminNote:'ملف الكابتن غير موجود',reviewedAt:Date.now(),reviewedBy:me.email}).then(()=>toast('أُغلق الطلب')).catch(rqErr);
       return}
   if(r.type==='delete')p=ref.update({status:'closed',online:false,closedAt:Date.now(),closedReason:r.reason||'',closedBy:me.email});
