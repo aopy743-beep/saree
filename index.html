@@ -307,12 +307,20 @@ function adr(p){return p?`<small class="adr" data-ll="${(+p[0]).toFixed(5)},${(+
 function adrFill(){document.querySelectorAll('.adr').forEach(el=>{const k=el.dataset.ll;
   if(ADR[k]){const t='📌 '+ADR[k];if(el.textContent!==t)el.textContent=t}
   else if(!adrQ.includes(k)){el.textContent='📌 جارٍ جلب العنوان…';adrQ.push(k)}});adrNext()}
+const ADR_KEY='d5877ff0b4974f3f84ccabaf4a4496c8';
+const getJson=u=>fetch(u).then(r=>{if(!r.ok)throw r.status;return r.json()}).catch(()=>null);
 function adrNext(){if(adrBusy||!adrQ.length)return;adrBusy=true;const k=adrQ[0],[a,o]=k.split(',');
-  fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=ar&lat='+a+'&lon='+o)
-  .then(r=>{if(!r.ok)throw r.status;return r.json()})
-  .then(d=>{const x=d.address||{};ADR[k]=[...new Set([x.amenity||x.shop||x.building,x.road,x.neighbourhood||x.quarter,x.suburb||x.city_district,x.city||x.town||x.village].filter(Boolean))].join('، ')||d.display_name||'لا يتوفر عنوان لهذه النقطة'})
-  .catch(()=>{ADR[k]='تعذر جلب العنوان، استخدم زر تنقل'})
+  Promise.all([getJson('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=ar&lat='+a+'&lon='+o),
+    /* أقرب المعالم المعروفة حول النقطة */
+    getJson('https://api.geoapify.com/v2/places?categories=religion,education,healthcare,catering,commercial,public_transport,service&filter=circle:'+o+','+a+',350&bias=proximity:'+o+','+a+'&limit=12&lang=ar&apiKey='+ADR_KEY)])
+  .then(([d,p])=>{let line='';
+    if(d){const x=d.address||{},skip=[x.country,x.postcode];
+      line=[...new Set((d.display_name||'').split(/[,،]/).map(t=>t.trim()).filter(t=>t&&!skip.includes(t)))].slice(0,6).join('، ')}
+    const near=[...new Map(((p&&p.features)||[]).map(f=>f.properties).filter(q=>q.name).map(q=>[q.name,q])).values()]
+      .sort((m,n)=>(m.distance||0)-(n.distance||0)).slice(0,3).map(q=>q.name+(q.distance!=null?' ('+Math.round(q.distance)+' م)':''));
+    ADR[k]=[line,near.length?'🧭 قرب: '+near.join('، '):''].filter(Boolean).join('\n')||(d||p?'لا تتوفر تفاصيل لهذه النقطة':'تعذر جلب العنوان، استخدم زر تنقل')})
   .then(()=>{adrQ.shift();adrFill();setTimeout(()=>{adrBusy=false;adrNext()},1100)})}
+(()=>{const st=document.createElement('style');st.textContent='.adr{white-space:pre-line;line-height:1.6}';document.head.appendChild(st)})();
 new MutationObserver(()=>{if(document.querySelector('.adr:empty'))adrFill()}).observe(document.documentElement,{childList:true,subtree:true});
 /* زر ظاهر لتفعيل الإشعارات ما دام الإذن غير ممنوح */
 const ntfBtn=document.createElement('button');ntfBtn.type='button';ntfBtn.textContent='🔔 اضغط لتفعيل إشعارات الطلبات';
@@ -425,6 +433,29 @@ function rasterFallback(){if(gl){try{gl.remove()}catch(e){}gl=null}const d=docum
     if(++ticks%3===0)pull();badge()},1000);
 })();
 
+/* فحص: لماذا لا يظهر الطلب؟ */
+const whyBtn=document.createElement('button');whyBtn.type='button';whyBtn.textContent='❓';whyBtn.title='لماذا لا تصل الطلبات';
+whyBtn.style.cssText='position:fixed;right:14px;top:160px;z-index:700;width:46px;height:46px;border:0;border-radius:50%;background:#0F172A;color:#fff;font-size:20px;box-shadow:0 4px 12px #0004';
+document.body.appendChild(whyBtn);
+whyBtn.onclick=async()=>{
+  const o=['الرمز: '+capId(),'متصل: '+(S.online?'نعم':'لا — اضغط «ابدأ»'),'حالة الحساب: '+S.reg.status,
+    'GPS: '+(lastFix?'قبل '+Math.round((Date.now()-lastFix)/1000)+' ث':'لا يوجد موقع'),
+    'رحلة معلقة على الجهاز: '+(active?'نعم ('+(active.r.rideId||'')+')':'لا'),'النطاق: '+(S.set.radius||3)+' كم · النقدي: '+(S.set.cash?'مفعّل':'متوقف')];
+  try{
+    const res=await fetch('https://firestore.googleapis.com/v1/projects/'+firebaseConfig.projectId+'/databases/(default)/documents:runQuery?key='+firebaseConfig.apiKey,{method:'POST',cache:'no-store',
+      body:JSON.stringify({structuredQuery:{from:[{collectionId:'rides'}],orderBy:[{field:{fieldPath:'createdAt'},direction:'DESCENDING'}],limit:3}})});
+    if(!res.ok)o.push('قراءة الطلبات مرفوضة: '+res.status);
+    else{const rows=(await res.json()).filter(x=>x.document);o.push('— آخر '+rows.length+' طلبات —');
+      rows.forEach(x=>{const f=x.document.fields,n=k=>f[k]?+(f[k].integerValue||f[k].doubleValue):0,t=k=>f[k]?f[k].stringValue:'';
+        const id=x.document.name.split('/').pop(),min=Math.round((Date.now()-n('createdAt'))/60000);let why='يجب أن يظهر';
+        if(t('status')!=='pending')why='حالته '+t('status');
+        else if(Date.now()-(n('alive')||n('createdAt'))>180000)why='منتهي: الزبون لم يحدّثه منذ 3 دقائق';
+        else if(t('payment')==='wallet')why='دفع بالمحفظة (لا يُعرض)';
+        else if(S.skip&&S.skip[id])why='سبق أن تجاوزته';
+        else if(pos){const d=dist(pos,[n('pickupLat'),n('pickupLng')]);if(d>(S.set.radius||3)*1000)why='بعيد '+(d/1000).toFixed(1)+' كم'}
+        o.push('قبل '+min+' د: '+why)})}
+  }catch(e){o.push('تعذر الاتصال: '+(e.message||e))}
+  alert(o.join('\n'))};
 function requestGps(then){if(!navigator.geolocation)return toast('المتصفح لا يدعم تحديد الموقع');
  navigator.geolocation.getCurrentPosition(p=>{gotFix(p);startGPS();toast('تم تفعيل الموقع ✓');if(then)then()},
   e=>{gpsErr=e.code===1?'denied':'fail';needGps(e.code===1?'تم رفض إذن الموقع.':'تعذر تحديد موقعك. تأكد من تشغيل GPS وأنك في مكان مفتوح.')},{enableHighAccuracy:true,timeout:12000})}
