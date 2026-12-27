@@ -444,9 +444,15 @@ function rqAct(id,ok){
   if(!ok){done().then(()=>toast('تم رفض الطلب')).catch(e=>rqErr(e));return}
   if(!confirm(r.type==='delete'?'إغلاق حساب هذا الكابتن؟ سيبقى كود الحساب والرصيد محفوظين لديك.':'تطبيق هذه التعديلات على حساب الكابتن؟'))return;
   const ref=db.collection('captains').doc(r.capId);let p;
+  ref.get({source:'server'}).then(snap=>{
+    if(!snap.exists){
+      if(confirm('ملف الكابتن غير موجود: '+r.capId+'\nالملفات الموجودة: '+(Object.keys(CAPS).join(' ، ')||'لا شيء')+'\n\nهل تريد إغلاق هذا الطلب دون تعديل؟'))
+        db.collection('captain_requests').doc(id).update({status:'rejected',adminNote:'ملف الكابتن غير موجود',reviewedAt:Date.now(),reviewedBy:me.email}).then(()=>toast('أُغلق الطلب')).catch(rqErr);
+      return}
   if(r.type==='delete')p=ref.update({status:'closed',online:false,closedAt:Date.now(),closedReason:r.reason||'',closedBy:me.email});
   else p=ref.update(Object.assign({},r.changes||{},{editedAt:Date.now()})).then(()=>r.photo?db.collection('captain_docs').doc(r.capId).set({car:r.photo},{merge:true}):null);
   p.then(done).then(()=>toast('تم التنفيذ')).catch(e=>rqErr(e));
+  }).catch(rqErr);
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-x]');if(!b)return;const [k,v]=b.dataset.x.split(':');
   if(k==='ntf-new')ntfDlg();else if(k==='rate')rateDlg(v);else if(k==='rq-ok')rqAct(v,true);else if(k==='rq-no')rqAct(v,false);else if(k==='inc-new')incDlg();
