@@ -160,12 +160,13 @@ const toReq=(id,r)=>({rideId:id,from:r.pickupAddress||'موقع الزبون',to
 fare:+r.fare||0,km:+r.distanceKm||'—',min:+r.etaMin||'—',pay:r.payment==='wallet'?'المحفظة':'نقداً',
 pickLL:r.pickupLat!=null?[+r.pickupLat,+r.pickupLng]:null,dropLL:r.dropoffLat!=null?[+r.dropoffLat,+r.dropoffLng]:null,
 name:r.customerName||'زبون',phone:r.customerPhone||'',disc:+r.discountAmount||0,ts:+r.createdAt||0,alive:+r.alive||0});
+const cellOf=(a,b)=>Math.floor(a/0.06)+'_'+Math.floor(b/0.06),around=p=>[-1,0,1].flatMap(i=>[-1,0,1].map(j=>cellOf(p[0]+i*0.06,p[1]+j*0.06)));
 let poll=null,pulling=false,fastUntil=0,lastPull=0;
 const val=v=>v.stringValue!==undefined?v.stringValue:v.integerValue!==undefined?+v.integerValue:v.doubleValue!==undefined?v.doubleValue:v.booleanValue!==undefined?v.booleanValue:null;
-const pull=()=>{if(pulling||!navigator.onLine||(window.CaptainApp&&CaptainApp.busy()))return;if(Date.now()>fastUntil&&Date.now()-lastPull<9800)return;pulling=true;lastPull=Date.now();
+const pull=()=>{if(pulling||!window.__pos||!navigator.onLine||(window.CaptainApp&&CaptainApp.busy()))return;if(Date.now()>fastUntil&&Date.now()-lastPull<9800)return;pulling=true;lastPull=Date.now();
 const ac=new AbortController(),t=setTimeout(()=>ac.abort(),10000);
 fetch('https://firestore.googleapis.com/v1/projects/'+firebaseConfig.projectId+'/databases/(default)/documents:runQuery?key='+firebaseConfig.apiKey,{method:'POST',cache:'no-store',signal:ac.signal,
-body:JSON.stringify({structuredQuery:{from:[{collectionId:'rides'}],where:{fieldFilter:{field:{fieldPath:'alive'},op:'GREATER_THAN',value:{integerValue:String(Date.now()-240000)}}},limit:30}})})
+body:JSON.stringify({structuredQuery:{from:[{collectionId:'rides'}],where:{compositeFilter:{op:'AND',filters:[{fieldFilter:{field:{fieldPath:'cell'},op:'IN',value:{arrayValue:{values:around(window.__pos).map(c=>({stringValue:c}))}}}},{fieldFilter:{field:{fieldPath:'status'},op:'EQUAL',value:{stringValue:'pending'}}}]}},limit:30}})})
 .then(r=>{if(!r.ok)throw r.status;return r.json()}).then(rows=>{rows.forEach(row=>{const d=row.document;if(!d)return;
 const id=d.name.split('/').pop(),o={};Object.keys(d.fields||{}).forEach(k=>o[k]=val(d.fields[k]));
 if(o.status!=='pending'){q=q.filter(x=>x.rideId!==id);return}
@@ -181,9 +182,12 @@ cap=id;
 C('captains').doc(id).update({online:true,lastSeen:Date.now()}).catch(noop);
 if(unRides)unRides();
 q=[];clearInterval(pump);clearInterval(poll);poll=setInterval(pull,1500);pull();
-unRides=C('rides').where('status','==','pending').onSnapshot(s=>{s.docChanges().forEach(ch=>{
-if(ch.type==='added'){if(!q.some(x=>x.rideId===ch.doc.id))q.push(toReq(ch.doc.id,ch.doc.data()))} else if(ch.type==='modified'){const n=toReq(ch.doc.id,ch.doc.data());q=q.map(x=>x.rideId===ch.doc.id?Object.assign(x,{fare:n.fare,disc:n.disc,alive:n.alive}):x)} else if(ch.type==='removed'){q=q.filter(r=>r.rideId!==ch.doc.id);if(window.CaptainApp&&CaptainApp.cancelReq)CaptainApp.cancelReq(ch.doc.id)}});window.__pumpNow&&window.__pumpNow()},noop);
-const pumpNow=()=>{if(q.length){const n=document.querySelector('#modal.show #nok');if(n)n.click()}if(!q.length||document.querySelector('#modal.show')||!window.CaptainApp||CaptainApp.busy())return;const pk=CaptainApp.pick(q);if(!pk)return;if(document.hidden&&CaptainApp.bgAlert)CaptainApp.bgAlert(pk);CaptainApp.pushRequest(pk)};window.__pumpNow=pumpNow;pump=setInterval(pumpNow,400);}else{clearInterval(poll);
+/* نستمع فقط لطلبات المنطقة المحيطة، ونغيّرها عند الانتقال */
+let area='';const watchArea=()=>{if(!window.__pos)return;const k=cellOf(...window.__pos);if(k===area&&unRides)return;area=k;if(unRides)unRides();q=[];
+unRides=C('rides').where('cell','in',around(window.__pos)).where('status','==','pending').onSnapshot(s=>{s.docChanges().forEach(ch=>{
+if(ch.type==='added'){if(!q.some(x=>x.rideId===ch.doc.id))q.push(toReq(ch.doc.id,ch.doc.data()))} else if(ch.type==='modified'){const n=toReq(ch.doc.id,ch.doc.data());q=q.map(x=>x.rideId===ch.doc.id?Object.assign(x,{fare:n.fare,disc:n.disc,alive:n.alive}):x)} else if(ch.type==='removed'){q=q.filter(r=>r.rideId!==ch.doc.id);if(window.CaptainApp&&CaptainApp.cancelReq)CaptainApp.cancelReq(ch.doc.id)}});window.__pumpNow&&window.__pumpNow()},noop);};
+if(unRides){unRides();unRides=null}clearInterval(window.__areaT);window.__areaT=setInterval(watchArea,5000);watchArea();
+const pumpNow=()=>{if(q.length){const n=document.querySelector('#modal.show #nok');if(n)n.click()}if(!q.length||document.querySelector('#modal.show')||!window.CaptainApp||CaptainApp.busy())return;const pk=CaptainApp.pick(q);if(!pk)return;if(document.hidden&&CaptainApp.bgAlert)CaptainApp.bgAlert(pk);CaptainApp.pushRequest(pk)};window.__pumpNow=pumpNow;pump=setInterval(pumpNow,400);}else{clearInterval(poll);clearInterval(window.__areaT);
 if(unRides){unRides();unRides=null}clearInterval(pump);q=[];
 if(cap){C('captains').doc(cap).update({online:false,lastSeen:Date.now()}).catch(noop)}
 cap=null;
@@ -195,7 +199,7 @@ accept(rideId,id,info){const ref=C('rides').doc(rideId);
 return db.runTransaction(tx=>tx.get(ref).then(s=>{
 if(!s.exists)return false;const dd=s.data(),al=dd.alive||dd.createdAt||0;if(dd.status!=='pending'||(al&&Date.now()-al>300000))return false;tx.update(ref,Object.assign({status:'accepted',captainId:id,acceptedAt:Date.now()},info||{}));return true}));
 },
-loc(lat,lng){if(db&&cap)C('captain_locations').doc(cap).set({lat,lng,lastUpdated:Date.now()}).catch(noop)},
+loc(lat,lng){if(db&&cap)C('captain_locations').doc(cap).set({lat,lng,cell:cellOf(lat,lng),lastUpdated:Date.now()}).catch(noop)},
 get ready(){return !!db},
 submitApp(id,d){const info=Object.assign({},d),docs={};['idF','idB','res','car'].forEach(k=>{docs[k]=info[k];delete info[k]});
 return C('captains').doc(id).set(Object.assign(info,{status:'pending',note:'',fix:[],online:false,submittedAt:Date.now()}))
@@ -265,7 +269,7 @@ const dist=(a,b)=>{const R=6371e3,t=x=>x*Math.PI/180,dl=t(b[0]-a[0]),dn=t(b[1]-a
 const acc=L.circle(pos,{radius:30,color:'#2563EB',weight:1,fillColor:'#2563EB',fillOpacity:.08,interactive:false}).addTo(map);
 const rng=L.circle(pos,{radius:3000,color:'#FF7A1A',weight:2,dashArray:'8 8',fillColor:'#FF7A1A',fillOpacity:.05,interactive:false});
 function syncRng(){if(S.online&&!active){rng.setLatLng(pos).setRadius((S.set.radius||3)*1000);if(!map.hasLayer(rng))rng.addTo(map)}else if(map.hasLayer(rng))map.removeLayer(rng)}
-let lastFix=0,gpsErr='',wid=null,firstFix=true,follow=false,lastPush=0;const T0=Date.now();
+let lastFix=0,gpsErr='',wid=null,firstFix=true,follow=false,lastPush=0,lastSent=null;const T0=Date.now();
 const gpsOn=()=>Date.now()-lastFix<120000;
 map.on('dragstart',()=>{follow=false});
 function gotFix(p){lastFix=Date.now();gpsErr='';
@@ -275,7 +279,8 @@ if(acc0<=60)goodAt=Date.now();fixAcc=acc0;
 if(firstFix||(p.coords.speed||0)>1.5||Math.hypot(...toXY(nw,pos))>Math.min(8,acc0/2))pos=nw;me.setLatLng(pos);acc.setLatLng(pos).setRadius(Math.min(p.coords.accuracy||30,150));
 if(firstFix){firstFix=false;map.setView(pos,16)}else if(follow&&!active&&S.online)map.panTo(pos,{animate:true,duration:.8});
 nav();
-if(Date.now()-lastPush>5000){lastPush=Date.now();if(S.online){Fb.loc(pos[0],pos[1]);if(active&&active.ok!==false)Fb.update(active.r.rideId,{captainLat:pos[0],captainLng:pos[1]})}}
+window.__pos=pos;const since=Date.now()-lastPush;
+if(since>60000||(since>8000&&(!lastSent||dist(pos,lastSent)>25))){lastPush=Date.now();lastSent=pos;if(S.online){Fb.loc(pos[0],pos[1]);if(active&&active.ok!==false)Fb.update(active.r.rideId,{captainLat:pos[0],captainLng:pos[1]})}}
 if(active){checkArrive();syncRoute()}
 try{syncRng()}catch(e){}
 window.__pumpNow&&window.__pumpNow()}
