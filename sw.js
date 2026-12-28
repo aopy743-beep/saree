@@ -1,5 +1,5 @@
 // غيّر رقم الإصدار عند كل تحديث للملفات ليحصل الكباتن على النسخة الجديدة
-const V = 'captain-v48';
+const V = 'captain-v51';
 const SHELL = ['./', './index.html', './manifest.json', './captain-192.png', './captain-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'];
@@ -17,28 +17,33 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== 'saree-map-v1').map(k => caches.delete(k))))
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== 'saree-map-v1' && k !== 'saree-lib-v1').map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
-// حفظ بلاطات الخارطة على الهاتف: تظهر فوراً عند الرجوع لنفس المنطقة
-const MAP_CACHE = 'saree-map-v1', MAP_HOSTS = ['maps.geoapify.com', 'tiles.openfreemap.org'];
+// الخارطة والمكتبات من ذاكرة الهاتف أولاً، ليعمل التطبيق على الإنترنت الضعيف
+const MAP_CACHE = 'saree-map-v1', LIB_CACHE = 'saree-lib-v1';
+const MAP_HOSTS = ['maps.geoapify.com', 'tiles.openfreemap.org'];
+const LIB_HOSTS = ['unpkg.com', 'cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'www.gstatic.com', 'fonts.gstatic.com', 'fonts.googleapis.com'];
 let mapPuts = 0;
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
-  if (r.method !== 'GET' || !MAP_HOSTS.includes(u.hostname)) return;
-  const fixed = /\.(png|pbf)$/.test(u.pathname); // البلاطات والخطوط لا تتغير، أما ملفات الإعداد فتُحدَّث بالخلفية
-  e.respondWith(caches.open(MAP_CACHE).then(c => c.match(r).then(hit => {
-    if (hit && fixed) return hit;
-    const net = fetch(r).then(res => {
-      if (res.ok) {
-        c.put(r, res.clone()).catch(() => {});
-        if (++mapPuts % 100 === 0) c.keys().then(k => k.slice(0, Math.max(0, k.length - 900)).forEach(x => c.delete(x)));
+  const isMap = MAP_HOSTS.includes(u.hostname), isLib = LIB_HOSTS.includes(u.hostname);
+  if (r.method !== 'GET' || (!isMap && !isLib)) return;
+  e.stopImmediatePropagation();
+  // بلاطات OpenFreeMap تتغير عناوينها أسبوعياً، فنحفظها برقمها دون تاريخ الإصدار
+  const key = u.hostname === 'tiles.openfreemap.org' ? r.url.replace(/\/planet\/[^/]+\/(\d+\/\d+\/\d+\.pbf)/, '/planet/_/$1') : r.url;
+  const fixed = isLib ? u.hostname !== 'fonts.googleapis.com' : /\.(png|pbf)$/.test(u.pathname);
+  e.respondWith(caches.open(isMap ? MAP_CACHE : LIB_CACHE).then(c => c.match(key).then(hit => {
+    const update = () => fetch(r).then(res => {
+      if (res.ok || (isLib && res.type === 'opaque')) {
+        c.put(key, res.clone()).catch(() => {});
+        if (isMap && ++mapPuts % 100 === 0) c.keys().then(k => k.slice(0, Math.max(0, k.length - 2500)).forEach(x => c.delete(x)));
       }
       return res;
     });
-    if (!hit) return net;
-    e.waitUntil(net.catch(() => {}));
+    if (!hit) return update();
+    if (!fixed || (hit.url && hit.url !== r.url && /\.pbf$/.test(u.pathname))) e.waitUntil(update().catch(() => {}));
     return hit;
   })));
 });
@@ -55,9 +60,14 @@ self.addEventListener('fetch', e => {
 
   // فتح التطبيق: الشبكة أولاً، وعند انقطاعها النسخة المحفوظة
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).then(res => {
-      const copy = res.clone(); caches.open(V).then(c => c.put('./index.html', copy)); return res;
-    }).catch(() => caches.match('./index.html').then(r => r ||
+    const saved = () => caches.match('./index.html');
+    const net = fetch(req).then(res => {
+      if (res.ok && !url.pathname.includes('admin')) { const copy = res.clone(); caches.open(V).then(c => c.put('./index.html', copy)); }
+      return res;
+    });
+    e.waitUntil(net.catch(() => {}));
+    const slow = new Promise(ok => setTimeout(ok, 2500)).then(saved).then(r => r || net);
+    e.respondWith(Promise.race([net, slow]).catch(() => saved().then(r => r ||
       new Response(OFFLINE, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }))));
     return;
   }
