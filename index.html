@@ -139,11 +139,9 @@ button:focus-visible{outline:3px solid var(--org);outline-offset:2px}
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css">
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
 <script>try{maplibregl.setRTLTextPlugin("https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js",true)}catch(e){}</script>
-<!-- Firebase (نسخة compat) -->
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
-/* نفس مشروع صفحة الأدمن (Firestore) */
 const firebaseConfig={
 apiKey:"AIzaSyBeuinPd0RcMtsnUfMLhmu1bhbNGMlkC4I",
 authDomain:"taxi-saree-d1227.firebaseapp.com",
@@ -152,10 +150,9 @@ storageBucket:"taxi-saree-d1227.firebasestorage.app",
 messagingSenderId:"502855369020",
 appId:"1:502855369020:web:e541f7f0e83790526d9e39"
 };
-/* جسر بين واجهة الكابتن و Firestore. إن لم يُحمَّل Firebase يعمل التطبيق بالطلبات التجريبية */
 window.Fb=(function(){
 let db=null,FV=null,cap=null,watch=null,q=[],pump=null,unRides=null;
-try{if(window.firebase){firebase.initializeApp(firebaseConfig);db=firebase.firestore();FV=firebase.firestore.FieldValue}}
+try{if(window.firebase){firebase.initializeApp(firebaseConfig);db=firebase.firestore();try{db.settings({experimentalForceLongPolling:true,merge:true})}catch(e){}FV=firebase.firestore.FieldValue}}
 catch(e){console.warn('Firebase:',e)}
 const C=n=>db.collection(n),noop=()=>{};
 const mapSt=s=>s==='active'?'approved':s==='suspended'?'rejected':(s||'pending');
@@ -163,18 +160,17 @@ const toReq=(id,r)=>({rideId:id,from:r.pickupAddress||'موقع الزبون',to
 fare:+r.fare||0,km:+r.distanceKm||'—',min:+r.etaMin||'—',pay:r.payment==='wallet'?'المحفظة':'نقداً',
 pickLL:r.pickupLat!=null?[+r.pickupLat,+r.pickupLng]:null,dropLL:r.dropoffLat!=null?[+r.dropoffLat,+r.dropoffLng]:null,
 name:r.customerName||'زبون',phone:r.customerPhone||'',disc:+r.discountAmount||0,ts:+r.createdAt||0,alive:+r.alive||0});
-/* طريق ثانٍ: نجلب الطلبات بطلب HTTPS مباشر، فلا تتأخر إذا تعطل الاتصال اللحظي */
-let poll=null,pulling=false;
+let poll=null,pulling=false,fastUntil=0,lastPull=0;
 const val=v=>v.stringValue!==undefined?v.stringValue:v.integerValue!==undefined?+v.integerValue:v.doubleValue!==undefined?v.doubleValue:v.booleanValue!==undefined?v.booleanValue:null;
-const pull=()=>{if(pulling||!navigator.onLine||(window.CaptainApp&&CaptainApp.busy()))return;pulling=true;
+const pull=()=>{if(pulling||!navigator.onLine||(window.CaptainApp&&CaptainApp.busy()))return;if(Date.now()>fastUntil&&Date.now()-lastPull<9800)return;pulling=true;lastPull=Date.now();
 const ac=new AbortController(),t=setTimeout(()=>ac.abort(),10000);
 fetch('https://firestore.googleapis.com/v1/projects/'+firebaseConfig.projectId+'/databases/(default)/documents:runQuery?key='+firebaseConfig.apiKey,{method:'POST',cache:'no-store',signal:ac.signal,
-body:JSON.stringify({structuredQuery:{from:[{collectionId:'rides'}],where:{fieldFilter:{field:{fieldPath:'alive'},op:'GREATER_THAN',value:{integerValue:String(Date.now()-600000)}}},limit:30}})})
+body:JSON.stringify({structuredQuery:{from:[{collectionId:'rides'}],where:{fieldFilter:{field:{fieldPath:'alive'},op:'GREATER_THAN',value:{integerValue:String(Date.now()-240000)}}},limit:30}})})
 .then(r=>{if(!r.ok)throw r.status;return r.json()}).then(rows=>{rows.forEach(row=>{const d=row.document;if(!d)return;
 const id=d.name.split('/').pop(),o={};Object.keys(d.fields||{}).forEach(k=>o[k]=val(d.fields[k]));
 if(o.status!=='pending'){q=q.filter(x=>x.rideId!==id);return}
 const n=toReq(id,o),old=q.find(x=>x.rideId===id);
-if(old)Object.assign(old,{fare:n.fare,alive:Math.max(old.alive||0,n.alive)});else q.push(n)});
+if(old)Object.assign(old,{fare:n.fare,alive:Math.max(old.alive||0,n.alive)});else{q.push(n);if(n.ts&&Date.now()-n.ts>4000)fastUntil=Date.now()+6e5}});
 window.__pumpNow&&window.__pumpNow()})
 .catch(e=>console.warn('pull',e)).then(()=>{clearTimeout(t);pulling=false})};
 addEventListener('pagehide',()=>{if(db&&cap)C('captains').doc(cap).update({online:false,lastSeen:Date.now()}).catch(noop)});
@@ -184,7 +180,7 @@ setOnline(on,id){ try{if(window.CaptainApp&&CaptainApp.keep)CaptainApp.keep(on)}
 cap=id;
 C('captains').doc(id).update({online:true,lastSeen:Date.now()}).catch(noop);
 if(unRides)unRides();
-q=[];clearInterval(pump);clearInterval(poll);poll=setInterval(pull,3000);pull();
+q=[];clearInterval(pump);clearInterval(poll);poll=setInterval(pull,1500);pull();
 unRides=C('rides').where('status','==','pending').onSnapshot(s=>{s.docChanges().forEach(ch=>{
 if(ch.type==='added'){if(!q.some(x=>x.rideId===ch.doc.id))q.push(toReq(ch.doc.id,ch.doc.data()))} else if(ch.type==='modified'){const n=toReq(ch.doc.id,ch.doc.data());q=q.map(x=>x.rideId===ch.doc.id?Object.assign(x,{fare:n.fare,disc:n.disc,alive:n.alive}):x)} else if(ch.type==='removed'){q=q.filter(r=>r.rideId!==ch.doc.id);if(window.CaptainApp&&CaptainApp.cancelReq)CaptainApp.cancelReq(ch.doc.id)}});window.__pumpNow&&window.__pumpNow()},noop);
 const pumpNow=()=>{if(q.length){const n=document.querySelector('#modal.show #nok');if(n)n.click()}if(!q.length||document.querySelector('#modal.show')||!window.CaptainApp||CaptainApp.busy())return;const pk=CaptainApp.pick(q);if(!pk)return;if(document.hidden&&CaptainApp.bgAlert)CaptainApp.bgAlert(pk);CaptainApp.pushRequest(pk)};window.__pumpNow=pumpNow;pump=setInterval(pumpNow,400);}else{clearInterval(poll);
@@ -193,7 +189,6 @@ if(cap){C('captains').doc(cap).update({online:false,lastSeen:Date.now()}).catch(
 cap=null;
 }
 },
-/* transaction: يقبل الطلب فقط إذا كان ما زال pending، فلا يأخذه كابتنان */
 ping(id){if(db&&id)C('captains').doc(id).update({online:true,lastSeen:Date.now()}).catch(noop)},
 check(rideId){return C('rides').doc(rideId).get({source:'server'}).then(s=>{if(!s.exists)return false;const d=s.data(),a=d.alive||d.createdAt||0;return d.status==='pending'&&a>0&&Date.now()-a<=180000})},
 accept(rideId,id,info){const ref=C('rides').doc(rideId);
@@ -202,22 +197,18 @@ if(!s.exists)return false;const dd=s.data(),al=dd.alive||dd.createdAt||0;if(dd.s
 },
 loc(lat,lng){if(db&&cap)C('captain_locations').doc(cap).set({lat,lng,lastUpdated:Date.now()}).catch(noop)},
 get ready(){return !!db},
-/* طلب التسجيل: captains/<id> بالحالة pending، والصور في captain_docs/<id> (تظهر في صفحة الأدمن) */
 submitApp(id,d){const info=Object.assign({},d),docs={};['idF','idB','res','car'].forEach(k=>{docs[k]=info[k];delete info[k]});
 return C('captains').doc(id).set(Object.assign(info,{status:'pending',note:'',fix:[],online:false,submittedAt:Date.now()}))
 .then(()=>C('captain_docs').doc(id).set(docs))},
-/* الرصيد في captain_wallets/<id>: الأدمن يزيده، والكابتن يستطيع فقط الخصم */
 watchBalance(id,cb){if(db)C('captain_wallets').doc(id).onSnapshot(s=>cb(s.exists?s.data().balance:null),noop)},
 addBalance(id,delta){return C('captain_wallets').doc(id).set({balance:FV.increment(delta)},{merge:true})},
 watchApp(id,cb){if(db)C('captains').doc(id).onSnapshot(s=>{if(s.exists){const v=s.data();cb(Object.assign({},v,{status:mapSt(v.status)}))}},noop)},
-/* طلب شراء كارت أو إضافة رصيد: recharge_requests/<id>، والوصل في recharge_receipts/<id> */
 submitTopup(d,receipt){
 const r=C('recharge_requests').doc(),card=+d.p>0,credit=Math.round(+d.v||0),
 amount=card?Math.round(+d.p):Math.min(100000,Math.max(1000,credit));
 const req={capId:d.captainId,name:String(d.name||''),phone:String(d.phone||''),amount,credit,
 method:String(d.mn||''),ref:String(d.txn||''),status:'pending',createdAt:Date.now()};
 return (receipt?C('recharge_receipts').doc(r.id).set({img:receipt}):Promise.resolve()).then(()=>r.set(req)).then(()=>r.id)},
-/* إعادة إرسال طلب مرفوض بعد تعديل رقم العملية و/أو الوصل: الطلب نفسه يعود pending */
 resubmitTopup(id,ref,receipt,prevNote){
 return (receipt?C('recharge_receipts').doc(id).set({img:receipt}):Promise.resolve())
 .then(()=>C('recharge_requests').doc(id).update({ref:String(ref),status:'pending',note:'',prevNote:String(prevNote||''),resubmits:FV.increment(1),resubmittedAt:Date.now()}))},
@@ -261,7 +252,6 @@ setTimeout(startNtf,3000);let INC=[],INCon=false;const startInc=()=>{if(INCon)re
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2300)};
 const beep=()=>{if(!S.set.sound)return;try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.frequency.value=880;g.gain.value=.2;o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.3)}catch(e){}};
-/* الخريطة */
 const map=L.map('map',{zoomControl:false,attributionControl:false,rotate:true,touchRotate:true,rotateControl:false,bearing:0,zoomAnimation:false,renderer:L.svg({padding:1})}).setView([33.3152,44.3661],15);
 const fastNet=!navigator.connection||navigator.connection.effectiveType==='4g';
 const tiles=L.tileLayer('https://maps.geoapify.com/v1/tile/osm-liberty/{z}/{x}/{y}'+(fastNet&&L.Browser.retina?'@2x':'')+'.png?apiKey=d5877ff0b4974f3f84ccabaf4a4496c8',{maxZoom:19,keepBuffer:6,updateWhenIdle:false,updateWhenZooming:false,attribution:'© Geoapify © OpenStreetMap'});
@@ -271,7 +261,6 @@ if(++tileErrs===24){tiles.setUrl('https://tile.openstreetmap.org/{z}/{x}/{y}.png
 tiles.on('load',()=>{tileErrs=0});
 let pos=[33.3152,44.3661],pick=false,dmk=null;
 const me=L.marker(pos,{icon:L.divIcon({className:'',html:'<div style="font-size:30px;filter:drop-shadow(0 2px 3px #0006)">🚕</div>',iconSize:[34,34],iconAnchor:[17,17]})}).addTo(map);
-/* ===== GPS: تتبع حي للموقع ===== */
 const dist=(a,b)=>{const R=6371e3,t=x=>x*Math.PI/180,dl=t(b[0]-a[0]),dn=t(b[1]-a[1]),h=Math.sin(dl/2)**2+Math.cos(t(a[0]))*Math.cos(t(b[0]))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
 const acc=L.circle(pos,{radius:30,color:'#2563EB',weight:1,fillColor:'#2563EB',fillOpacity:.08,interactive:false}).addTo(map);
 const rng=L.circle(pos,{radius:3000,color:'#FF7A1A',weight:2,dashArray:'8 8',fillColor:'#FF7A1A',fillOpacity:.05,interactive:false});
@@ -281,7 +270,6 @@ const gpsOn=()=>Date.now()-lastFix<120000;
 map.on('dragstart',()=>{follow=false});
 function gotFix(p){lastFix=Date.now();gpsErr='';
 const acc0=p.coords.accuracy||30,nw=[p.coords.latitude,p.coords.longitude];
-/* نهمل القراءات الضعيفة والاهتزاز الصغير أثناء الوقوف */
 if(acc0>60&&Date.now()-goodAt<15000)return;
 if(acc0<=60)goodAt=Date.now();fixAcc=acc0;
 if(firstFix||(p.coords.speed||0)>1.5||Math.hypot(...toXY(nw,pos))>Math.min(8,acc0/2))pos=nw;me.setLatLng(pos);acc.setLatLng(pos).setRadius(Math.min(p.coords.accuracy||30,150));
@@ -293,12 +281,10 @@ try{syncRng()}catch(e){}
 window.__pumpNow&&window.__pumpNow()}
 function startGPS(){if(!navigator.geolocation){gpsErr='unsupported';return}if(wid!=null)return;
 wid=navigator.geolocation.watchPosition(gotFix,e=>{if(e.code===1){lastFix=0;gpsErr='denied';if(wid!=null)navigator.geolocation.clearWatch(wid);wid=null}},{enableHighAccuracy:true,maximumAge:0,timeout:60000})}
-/* تحديث الموقع باستمرار حتى لو كان الكابتن واقفاً، لكي لا تتأخر الطلبات */
 function refreshFix(){if(!S.online||!navigator.geolocation||Date.now()-lastFix<20000)return;
 navigator.geolocation.getCurrentPosition(gotFix,()=>{},{enableHighAccuracy:true,maximumAge:30000,timeout:15000})}
 setInterval(refreshFix,10000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden||!S.online)return;refreshFix();if(Fb.ready)Fb.setOnline(true,capId())});
-/* عنوان تفصيلي (شارع، حي، منطقة) من إحداثيات نقطة الانطلاق والوصول */
 const ADR={},adrQ=[];let adrBusy=false;
 function adr(p){return p?`<small class="adr" data-ll="${(+p[0]).toFixed(5)},${(+p[1]).toFixed(5)}"></small>`:''}
 function adrFill(){document.querySelectorAll('.adr').forEach(el=>{const k=el.dataset.ll;
@@ -308,7 +294,6 @@ const ADR_KEY='d5877ff0b4974f3f84ccabaf4a4496c8';
 const getJson=u=>fetch(u).then(r=>{if(!r.ok)throw r.status;return r.json()}).catch(()=>null);
 function adrNext(){if(adrBusy||!adrQ.length)return;adrBusy=true;const k=adrQ[0],[a,o]=k.split(',');
 Promise.all([getJson('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=ar&lat='+a+'&lon='+o),
-/* أقرب المعالم المعروفة حول النقطة */
 getJson('https://api.geoapify.com/v2/places?categories=religion,education,healthcare,catering,commercial,public_transport,service&filter=circle:'+o+','+a+',350&bias=proximity:'+o+','+a+'&limit=12&lang=ar&apiKey='+ADR_KEY)])
 .then(([d,p])=>{let line='';
 if(d){const x=d.address||{},skip=[x.country,x.postcode];
@@ -319,7 +304,6 @@ ADR[k]=[line,near.length?'🧭 قرب: '+near.join('، '):''].filter(Boolean).jo
 .then(()=>{adrQ.shift();adrFill();setTimeout(()=>{adrBusy=false;adrNext()},1100)})}
 (()=>{const st=document.createElement('style');st.textContent='.adr{white-space:pre-line;line-height:1.6}';document.head.appendChild(st)})();
 new MutationObserver(()=>{if(document.querySelector('.adr:empty'))adrFill()}).observe(document.documentElement,{childList:true,subtree:true});
-/* زر ظاهر لتفعيل الإشعارات ما دام الإذن غير ممنوح */
 const ntfBtn=document.createElement('button');ntfBtn.type='button';ntfBtn.textContent='🔔 اضغط لتفعيل إشعارات الطلبات';
 ntfBtn.style.cssText='display:none;position:fixed;top:96px;left:50%;transform:translateX(-50%);z-index:900;border:0;border-radius:99px;background:#FF7A1A;color:#fff;font:inherit;font-weight:800;padding:11px 18px;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.3)';
 document.body.appendChild(ntfBtn);
@@ -331,10 +315,8 @@ const o={body:'ستصلك الطلبات الجديدة هنا',icon:'captain-19
 if(navigator.serviceWorker)navigator.serviceWorker.ready.then(g=>g.showNotification('✓ تم تفعيل الإشعارات',o)).catch(()=>{});
 toast('تم تفعيل الإشعارات ✓')})};
 ntfSync();setInterval(ntfSync,2000);
-/* ===== الملاحة: دوران الخريطة، السيارة على المسار، وقائمة الرحلة القابلة للإنزال ===== */
 let heading=0,navPrev=null;
 const toXY=(p,o)=>[(p[1]-o[1])*111320*Math.cos(o[0]*Math.PI/180),(p[0]-o[0])*110540];
-/* أقرب نقطة على المسار: البعد بالأمتار، النقطة، واتجاه الشارع عندها */
 function snapRoute(p,pts){let best=null;for(let i=1;i<pts.length;i++){const a=toXY(pts[i-1],p),b=toXY(pts[i],p),dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy;if(!l)continue;
 const t=Math.max(0,Math.min(1,-(a[0]*dx+a[1]*dy)/l)),d=Math.hypot(a[0]+t*dx,a[1]+t*dy);
 if(!best||d<best.d)best={d,at:[pts[i-1][0]+(pts[i][0]-pts[i-1][0])*t,pts[i-1][1]+(pts[i][1]-pts[i-1][1])*t],head:(Math.atan2(dx,dy)*180/Math.PI+360)%360}}
@@ -355,7 +337,6 @@ let at=pos,head=heading;const moved=navPrev?toXY(pos,navPrev):null;
 if(moved&&Math.hypot(moved[0],moved[1])>4){head=(Math.atan2(moved[0],moved[1])*180/Math.PI+360)%360;navPrev=pos}else if(!navPrev)navPrev=pos;
 if(active&&rLine){const s=snapRoute(pos,rLine.getLatLngs().map(x=>Array.isArray(x)?x:[x.lat,x.lng]));
 if(s&&s.d<Math.min(90,Math.max(45,fixAcc*1.5))){at=s.at;head=s.head}}
-/* حركة ناعمة للسيارة والخريطة من الموقع السابق إلى الجديد */
 const from=shown||at,h0=shown?shownHead:head,turn=((head-h0+540)%360)-180,t0=performance.now(),id=++anim;
 const step=t=>{if(id!==anim)return;const k=Math.max(0,Math.min(1,(t-t0)/600));
 shown=[from[0]+(at[0]-from[0])*k,from[1]+(at[1]-from[1])*k];shownHead=(h0+turn*k+360)%360;place(shown,shownHead);if(k<1)requestAnimationFrame(step)};
@@ -364,7 +345,6 @@ me.setIcon(L.divIcon({className:'',iconSize:[30,56],iconAnchor:[15,28],html:'<di
 map.on('rotate',turnCar);
 map.getContainer().addEventListener('touchstart',e=>{if(e.touches.length>1)follow=false},{passive:true});
 setInterval(()=>{if(active&&follow)nav()},1500);
-/* قائمة الرحلة: تُسحب من أعلاها للأسفل والأعلى وتتبع الإصبع */
 (function(){const home=$('#home');let mini=false,y0=null,h0=0,card=null;const PEEK=122;
 const st=document.createElement('style');st.textContent='#home .grip{height:34px;margin:-14px 0 4px;cursor:grab;display:flex;align-items:center;justify-content:center}#home .grip::before{content:"";width:54px;height:6px;border-radius:9px;background:#94A3B8}#home .grip,#home .grip+*{touch-action:none}#home.ride .card{max-height:72vh;overflow-y:auto;transition:max-height .25s ease}#home.ride.mini .card{max-height:'+PEEK+'px;overflow:hidden}#home.ride .card.drag{transition:none;overflow:hidden}';document.head.appendChild(st);
 const sync=()=>{const c=home.querySelector('.card');home.classList.toggle('ride',!!active);if(!active){mini=false;home.classList.remove('mini');return}
@@ -377,7 +357,6 @@ const end=e=>{if(y0===null)return;const d=e.clientY-y0;y0=null;card.classList.re
 if(Math.abs(d)<8)mini=!mini;else if(d>40)mini=true;else if(d<-40)mini=false;sync();if(active&&follow)setTimeout(nav,280)};
 home.addEventListener('pointerup',end);home.addEventListener('pointercancel',end);
 })();
-/* ===== خارطة OpenFreeMap مثل تطبيق الزبون، والمسار مرسوم داخلها فيبقى على الشارع ===== */
 let gl=null,glReady=false,glSig='';
 function glSync(){if(!gl)return;const c=map.getCenter();gl.jumpTo({center:[c.lng,c.lat],zoom:map.getZoom()-1,bearing:(360-((map.getBearing&&map.getBearing())||0))%360})}
 function glRoute(){if(!glReady)return;
@@ -403,7 +382,6 @@ map.on('move zoom rotate viewreset',glSync);
 map.on('resize',()=>{gl&&gl.resize();glSync()});
 setInterval(()=>{if(!gl)return;const cv=gl.getCanvas();if(d.clientWidth&&Math.abs(cv.clientWidth-d.clientWidth)>1){gl.resize();glSync()}glRoute()},400);
 })();
-/* ===== المحادثة: استماع طوال الرحلة، عدّاد على الأيقونة، وإرسال سريع ===== */
 (function(){
 const base=()=>'https://firestore.googleapis.com/v1/projects/'+firebaseConfig.projectId+'/databases/(default)/documents/rides/';
 const liveWatch=Fb.watchMsgs,liveSend=Fb.sendMsg;
@@ -434,7 +412,6 @@ if(id!==ride){if(un)un();un=null;ride=id;msgs.clear();unread=0;lastCust=0;view=n
 if(ride&&!un)un=liveWatch(ride,merge);
 if(++ticks%3===0)pull();badge()},1000);
 })();
-/* ===== معاينة موقع الطلب على الخريطة قبل القبول ===== */
 (function(){
 let shown=null,marks=[],lines=[],seq=0;
 const st=document.createElement('style');st.textContent='#modal.rqmode{background:transparent;pointer-events:none}#modal.rqmode #mb{pointer-events:auto;max-height:58vh;overflow-y:auto;box-shadow:0 -8px 30px #0004}#modal.rqmode.min #mb{pointer-events:none}#modal.rqmode #mb .row{position:sticky;bottom:0;background:#fff;padding-top:8px}';document.head.appendChild(st);
@@ -455,7 +432,6 @@ clear();const my=seq,p=r.pickLL,d=r.rideId?r.dropLL:null;if(!p||!pos)return;
 marks=[L.marker(p,{icon:pin('📍 الزبون','#F26B1D'),zIndexOffset:900}).addTo(map)];
 if(d)marks.push(L.marker(d,{icon:pin('🏁 الوجهة','#0F172A')}).addTo(map));
 $('#modal').classList.add('rqmode');draw([pos,p],d?[p,d]:null);fit([pos,p]);
-/* المسار الحقيقي على الشوارع إلى الزبون */
 fetch('https://api.geoapify.com/v1/routing?waypoints='+pos[0]+','+pos[1]+'%7C'+p[0]+','+p[1]+'&mode=drive&apiKey='+ADR_KEY).then(x=>x.ok?x.json():null).then(j=>{
 if(my!==seq||!j||!j.features||!j.features[0])return;const g=j.features[0].geometry,c=(g.type==='MultiLineString'?g.coordinates.flat():g.coordinates).map(q=>[q[1],q[0]]);
 draw(c,d?[p,d]:null);fit(c)}).catch(()=>{})}
@@ -469,7 +445,6 @@ function quickGps(then){toast('جارٍ تحديد موقعك…');navigator.geo
 function needGps(msg){modal(`<h2>فعّل الموقع (GPS)</h2><p class="mut">${msg||'لا يمكن استقبال الطلبات قبل تفعيل خدمة الموقع.'}</p>${gpsErr==='denied'?'<div class="box mut">الإذن محظور. من إعدادات المتصفح أو التطبيق اسمح للموقع بالوصول إلى موقعك، ثم اضغط «إعادة المحاولة».</div>':''}<button class="btn" id="gOk">${gpsErr==='denied'?'إعادة المحاولة':'تفعيل الموقع'}</button><button class="btn l" id="gNo" style="margin-top:8px">إلغاء</button>`,m=>{m.querySelector('#gNo').onclick=closeM;m.querySelector('#gOk').onclick=()=>{closeM();requestGps(toggle)}})}
 function goOffline(m){if(!S.online||active)return;toggleOff();if(req)dismiss();save();draw();toast(m)}
 setInterval(()=>{if(S.online&&!gpsOn()&&Date.now()-T0>60000&&Date.now()-(window.__gw||0)>300000){window.__gw=Date.now();toast('⚠️ الموقع غير مفعّل — فعّله لتصلك الطلبات')}},8000);
-/* ===== مسار التوجه إلى الزبون (برتقالي) ===== */
 let rLine=null,pMk=null,dMk2=null,lastRoute={t:0,from:null,key:''},rtTxt='';
 const pinIcon=e=>L.divIcon({className:'',html:`<div style="font-size:30px;filter:drop-shadow(0 2px 3px #0006)">${e}</div>`,iconSize:[34,34],iconAnchor:[17,30]});
 function clearRoute(){[rLine,pMk,dMk2].forEach(l=>l&&map.removeLayer(l));rLine=pMk=dMk2=null;lastRoute={t:0,from:null,key:''};rtTxt=''}
@@ -493,7 +468,6 @@ if(rLine)rLine.setLatLngs(pts).setStyle({dashArray:res?null:'8 10'});else rLine=
 const d=res?res.d:dist(pos,tg),m=res?Math.max(1,Math.round(res.t/60)):null;
 rtTxt=(key==='p'?'إلى الزبون: ':'إلى الوجهة: ')+(d/1000).toFixed(1)+' كم'+(m?' · '+m+' دقيقة':' (خط مباشر)');setRt();
 if(fresh)map.fitBounds(L.latLngBounds(pts.concat([pos])),{paddingTopLeft:[30,110],paddingBottomRight:[30,330],maxZoom:17})})}
-/* عند الوصول إلى الزبون (80 متراً): تبدأ الرحلة تلقائياً إن كان الخيار مفعّلاً */
 function checkArrive(){if(!active||active.step!==0||!active.r.pickLL)return;if(dist(pos,active.r.pickLL)>80)return;
 active.step=1;Fb.update(active.r.rideId,{arrivedAt:Date.now()});
 beep();toast('وصلت إلى الزبون · اضغط «بدء الرحلة» عند ركوبه');draw()}
@@ -501,15 +475,12 @@ map.on('click',e=>{if(!pick)return;pick=false;S.dest=[+e.latlng.lat.toFixed(5),+
 function drawDest(){if(dmk){map.removeLayer(dmk);dmk=null}if(S.dest)dmk=L.marker(S.dest).addTo(map);$('#chDest').classList.toggle('sel',!!S.dest);$('#chDest').textContent=S.dest?'⭐ إلغاء نقطة الوصول':'⭐ نقطة الوصول';$('#chGov').classList.toggle('sel',!!S.gov);$('#chGov').textContent='🛣️ '+(S.gov?'إلى '+S.gov:'بين المحافظات')}
 $('#chDest').onclick=()=>{if(S.dest){S.dest=null;save();drawDest();return toast('تم الإلغاء')}pick=true;go('home');toast('اضغط على الخريطة لتحديد الوجهة')};
 $('#loc').onclick=()=>{follow=true;if(gpsOn()){map.setView(pos,16);nav()}else needGps()};
-/* نوافذ */
 const modal=(h,b)=>{$('#modal').classList.remove('min');$('#reqPill').classList.remove('show');$('#mb').innerHTML=h;$('#modal').classList.add('show');if(!(history.state&&history.state.m)){try{history.pushState({m:1,p:curP},'')}catch(e){}}if(b)b($('#mb'))};const closeM=()=>{const m=$('#modal');if(!m.classList.contains('show'))return;m.classList.remove('show','min');$('#reqPill').classList.remove('show');if(history.state&&history.state.m){skipPop=true;history.back()}};$('#modal').onclick=e=>{if(e.target.id==='modal'&&!lock)closeM()};
 let lock=false;
-/* الحساب المالي */
 const now=Date.now(),DAY=864e5;
 const net=t=>t.fare-t.fee;
 const today=()=>S.trips.filter(t=>now-t.ts<DAY||new Date(t.ts).toDateString()===new Date().toDateString());
 $('#inc').onclick=()=>go('earn');$('#avBtn').onclick=()=>go('more');
-/* الطلبات */
 let req=null,ct=null,active=null,rid=0,spawnT=null;
 const jit=()=>[pos[0]+(Math.random()-.5)*.03,pos[1]+(Math.random()-.5)*.03];
 function spawn(){return;if(!S.online||!gpsOn()||active||req||$('#modal').classList.contains('show'))return;
@@ -536,7 +507,6 @@ modal('<h2 style="text-align:center">⚠️ ألغى الزبون الطلب</h2
 function finish(){stopWatch();const r=active.r,fee=Math.round(r.fare*FEE);Fb.ev(capId(),'complete',r.rideId);Fb.update(r.rideId,{status:'completed',completedAt:Date.now()});
 if(!Fb.ready)S.balance+=r.pay==='نقداً'?-fee:r.fare-fee;else if(r.pay==='نقداً')Fb.addBalance(capId(),-fee);else reqCredit(r.fare-fee,'أرباح رحلة بالمحفظة','ride-'+(r.rideId||Date.now()));S.trips.push({from:r.from,to:r.to,fare:r.fare,fee,pay:r.pay,rideId:r.rideId||'',ts:Date.now()});save();active=null;draw();
 lock=true;modal(`<h2 style="text-align:center">اكتملت الرحلة ✓</h2><div class="box"><div class="kv"><span>الأجرة</span><b>${fmt(r.fare)}</b></div><div class="kv"><span>صافي ربحك</span><b style="color:var(--mint)">${fmt(r.fare-fee)}</b></div></div>${r.pay==='نقداً'?'<div class="mut" style="text-align:center;margin-bottom:10px">استلم الأجرة نقداً من الزبون</div>':''}<button class="btn" id="ok">تم</button>`,()=>{$('#ok').onclick=()=>{lock=false;closeM()}})}
-/* الرئيسية */
 function draw(){
 try{syncRng()}catch(e){}
 if(!active)clearRoute();
@@ -562,7 +532,6 @@ if(!S.online&&!gpsOn())return quickGps(toggle);
 S.online=!S.online;S.want=S.online;if(S.online){S.since=Date.now();follow=true;try{map.setView(pos,15)}catch(e){}}else{S.onMs+=Date.now()-S.since;S.since=null}save();
 Fb.setOnline(S.online,capId());clearInterval(spawnT);if(S.online)spawnT=setInterval(spawn,10000);else{req=null}
 draw();toast(S.online?'أنت متصل الآن':'أنت غير متصل')}
-/* الصفحات */
 let curP='home';
 function go(p,fp){if(!fp&&p!==curP){try{history.pushState({p:p},'')}catch(e){}}curP=p;$$('.nb').forEach(b=>b.classList.toggle('act',b.dataset.p===p));pick=pick&&p==='home';
 const pg=$('#page');if(p==='home'){pg.classList.remove('show');return}
@@ -627,10 +596,8 @@ modal(`<h2>🗑️ طلب حذف الحساب</h2><div class="mut" style="margin
 <div class="row"><button class="btn" id="dS" style="background:#FEE2E2;color:#B91C1C">إرسال طلب الحذف</button><button class="btn l" id="dX">رجوع</button></div>`,()=>{$('#dX').onclick=accountPage;
 $('#dS').onclick=()=>{const b=$('#dS');b.disabled=true;Fb.submitReq({capId:capId(),type:'delete',name:S.profile.name||'',phone:S.profile.phone||'',changes:{},photo:'',reason:$('#dR').value.trim().slice(0,300),status:'pending',createdAt:Date.now()}).then(()=>{toast('تم إرسال طلب الحذف إلى الإدارة');closeM()}).catch(()=>{b.disabled=false;toast('تعذر الإرسال')})}})}
 function support(){modal(`<h2>الدعم</h2><div class="row" style="flex-direction:column"><a class="btn k" style="text-align:center;text-decoration:none" href="tel:07700000000">📞 اتصال بالدعم</a><a class="btn" style="text-align:center;text-decoration:none;background:var(--mint)" target="_blank" rel="noopener" href="https://wa.me/9647700000000">💬 واتساب</a></div><div class="box" style="margin:14px 0 0;background:var(--bg)"><b>الإبلاغ عن مشكلة</b><textarea id="hp" rows="3" style="margin:8px 0" placeholder="اشرح المشكلة…"></textarea><button class="btn k" id="hs">إرسال</button></div>`,()=>{$('#hs').onclick=()=>{if(!$('#hp').value.trim())return toast('اكتب وصف المشكلة');closeM();toast('تم إرسال البلاغ')}})}
-/* المحافظات والإعدادات من الرئيسية */
 $('#chGov').onclick=()=>modal(`<h2>بين المحافظات</h2><div class="mut">اختر المحافظة التي تريد رحلات إليها</div><div class="chips">${GOVS.map(g=>`<button class="chip ${S.gov===g?'sel':''}" data-g="${g}">${g}</button>`).join('')}</div><button class="btn l" id="go0">إلغاء الاختيار</button>`,b=>{
 b.querySelectorAll('[data-g]').forEach(c=>c.onclick=()=>{S.gov=c.dataset.g;save();drawDest();closeM();toast('رحلات إلى '+S.gov)});$('#go0').onclick=()=>{S.gov=null;save();drawDest();closeM()}});
-/* إعدادات الرحلة وبرنامج الملاحة */
 const NAVS=[['google','Google Maps'],['waze','Waze'],['yandex','Yandex Navi'],['apple','Apple Maps'],['geo','اختيار من هاتفك']];
 const tgl=(k,l)=>`<div class="tg"><span>${l}</span><button class="sw ${S.set[k]?'on':''}" data-k="${k}" aria-label="${l}"></button></div>`;
 const navRow=()=>`<div class="mut" style="margin:12px 0 6px">برنامج الملاحة لتوجيه الرحلات</div><div class="chips" style="margin:0 0 12px">${NAVS.map(([k,n])=>`<button class="chip ${S.set.nav===k?'sel':''}" data-nav="${k}">${n}</button>`).join('')}</div>`;
@@ -640,10 +607,7 @@ function openNav(p){const la=p[0],lo=p[1],k=S.set.nav||'google';
 const U={google:'https://www.google.com/maps/dir/?api=1&destination='+la+','+lo+'&travelmode=driving',waze:'https://waze.com/ul?ll='+la+','+lo+'&navigate=yes',yandex:'yandexnavi://build_route_on_map?lat_to='+la+'&lon_to='+lo,apple:'https://maps.apple.com/?daddr='+la+','+lo+'&dirflg=d',geo:'geo:'+la+','+lo+'?q='+la+','+lo}[k];
 if(/^https/.test(U))window.open(U,'_blank','noopener');else location.href=U}
 $('#chSet').onclick=()=>modal(`<h2>إعدادات الرحلة</h2><div class="box" style="margin-top:8px">${tgl('cash','قبول الدفع نقداً')}${tgl('sound','تنبيه صوتي للطلبات')}</div>${colRow()}${radRow()}${navRow()}<button class="btn" id="sOk">تم</button>`,m=>{bindSet(m);m.querySelector('#sOk').onclick=closeM});
-/* شراء كارت الشحن */
-/* v: الرصيد الذي يُضاف، p: السعر الذي يدفعه الكابتن */
 const CARDS=[{v:6000,p:5000},{v:11500,p:10000},{v:17000,p:15000},{v:27500,p:25000}];
-/* حسابات المالك لاستلام المبالغ: ضع أرقامك الحقيقية */
 const PAY=[{k:'zain',n:'زين كاش',acc:'07XX XXX XXXX',who:'اسم صاحب الحساب'},{k:'qi',n:'كي كارد',acc:'XXXX XXXX XXXX XXXX',who:'اسم صاحب الحساب'},{k:'fast',n:'فاست باي',acc:'07XX XXX XXXX',who:'اسم صاحب الحساب'},{k:'asia',n:'آسيا حوالة',acc:'07XX XXX XXXX',who:'اسم صاحب الحساب'}];
 const TST={pending:'قيد المراجعة',approved:'تم الشحن',rejected:'مرفوض'};
 let SH={c:null,m:null,rc:null,tx:''};
@@ -710,14 +674,12 @@ const fin=id=>{S.topups.push(Object.assign({id,cr:false},t));save();SH={c:null,m
 if(!Fb.ready){const id='demo'+Date.now();fin(id);setTimeout(()=>applyTopups([{id,status:'approved'}]),4000);return}
 Fb.submitTopup(Object.assign({captainId:capId(),name:S.profile.name,phone:S.profile.phone},t),SH.rc).then(fin)
 .catch(e=>{b.disabled=false;b.textContent='تأكيد الدفع وإرسال الطلب';toast('تعذر الإرسال ['+((e&&e.code)||'?')+']')})}}
-/* يُضاف الرصيد مرة واحدة فقط لكل طلب وافقت عليه الإدارة */
 function applyTopups(list){let ch=false;
 list.forEach(v=>{const t=S.topups.find(x=>x.id===v.id);if(!t)return;
 if(v.ref&&v.ref!==t.txn){t.txn=v.ref;ch=true}
 if(v.status!==t.status||(v.note||'')!==t.note){t.status=v.status;t.note=v.note||'';ch=true}
 if(t.status==='approved'&&!t.cr){t.cr=true;if(!Fb.ready)S.balance+=t.v;ch=true;beep();toast('تم شحن رصيدك بـ '+fmt(t.v)+' د.ع')}});
 if(ch){save();draw();if(curP==='shop')rShop();else if(curP==='earn')go('earn')}}
-/* أرباح المحفظة والحوافز تُرسل للأدمن ليضيفها، لأن الكابتن لا يستطيع زيادة رصيده بنفسه */
 function reqCredit(v,label,ref){const t={p:0,v,m:'credit',mn:label,txn:ref,status:'pending',note:'',ts:Date.now()};
 Fb.submitTopup(Object.assign({captainId:capId(),name:S.profile.name,phone:S.profile.phone},t),null).then(id=>{S.topups.push(Object.assign({id,cr:false},t));save();watchShop()}).catch(()=>{})}
 let wBal=false;
@@ -725,7 +687,6 @@ function watchBal(){if(wBal||!Fb.ready||!S.profile.phone||S.reg.status!=='approv
 Fb.watchBalance(capId(),b=>{S.balance=b==null?0:+b;save();draw();if(curP==='shop')rShop();else if(curP==='earn')go('earn')})}
 let wShop=false;
 function watchShop(){if(wShop||!Fb.ready||!S.profile.phone)return;wShop=true;Fb.watchTopups(capId(),applyTopups)}
-/* تسجيل الكابتن */
 const IQ=['بغداد','البصرة','نينوى','أربيل','النجف','كربلاء','السليمانية','دهوك','الأنبار','ديالى','كركوك','صلاح الدين','بابل','واسط','ذي قار','ميسان','المثنى','القادسية','حلبجة'];
 const IMG=['idF','idB','res','car'],F=['name','age','gov','idF','idB','res','make','year','car','plate','phone'];
 const AR=/^[\u0621-\u064A]{2,}( [\u0621-\u064A]{2,}){3,}$/;
@@ -797,7 +758,32 @@ if(R.status!=='approved'){S.want=false;if(S.online)toggleOff()}save();regView();
 if(R.status==='approved')watchBal();
 if(R.status==='approved')toast('تمت الموافقة على طلبك، يمكنك البدء الآن 🎉');else if(R.status==='rejected')toast('طلبك يحتاج إلى تعديل')})}
 function toggleOff(){S.online=false;S.onMs+=Date.now()-(S.since||Date.now());S.since=null;clearInterval(spawnT);Fb.setOnline(false,capId())}
-/* واجهة الربط */
+(function(){
+let last=JSON.stringify(S.act||null);
+const keep=()=>{const v=active&&active.r.rideId?{r:active.r,step:active.step,at:Date.now()}:null;
+const sig=JSON.stringify(v&&{r:v.r,step:v.step});const old=JSON.stringify(S.act&&{r:S.act.r,step:S.act.step});
+if(sig!==old){S.act=v;save()}};
+function restore(r,step){
+if(active)return;active={r,step,ok:true};lastRoute={t:0,from:null,key:''};stopWatch();
+rideWatch=Fb.watchRide(r.rideId,d=>{if(!active||active.r.rideId!==r.rideId)return;
+if(!d||d.status==='cancelled')return customerCancelled(d||{});
+if(d.status==='completed'||d.status==='pending'||(d.captainId&&d.captainId!==capId())){stopWatch();active=null;lock=false;keep();draw()}});
+draw();toast('استعدنا رحلتك الجارية')}
+if(S.act&&S.act.r&&Date.now()-S.act.at<864e5)restore(S.act.r,S.act.step);
+setInterval(keep,500);
+addEventListener('pagehide',keep);document.addEventListener('visibilitychange',keep);
+if(active||!capId()||capId()==='cap_')return;
+const val=v=>v.stringValue!==undefined?v.stringValue:v.integerValue!==undefined?+v.integerValue:v.doubleValue!==undefined?v.doubleValue:v.booleanValue!==undefined?v.booleanValue:null;
+fetch('https://firestore.googleapis.com/v1/projects/'+firebaseConfig.projectId+'/databases/(default)/documents:runQuery?key='+firebaseConfig.apiKey,{method:'POST',cache:'no-store',
+body:JSON.stringify({structuredQuery:{from:[{collectionId:'rides'}],where:{fieldFilter:{field:{fieldPath:'captainId'},op:'EQUAL',value:{stringValue:capId()}}},limit:300}})})
+.then(x=>x.ok?x.json():[]).then(rows=>{
+const list=rows.filter(x=>x.document).map(x=>{const o={id:x.document.name.split('/').pop()};Object.keys(x.document.fields||{}).forEach(k=>o[k]=val(x.document.fields[k]));return o})
+.filter(o=>o.status==='accepted'&&Date.now()-(o.acceptedAt||0)<864e5).sort((a,b)=>b.acceptedAt-a.acceptedAt);
+const o=list[0];if(!o||active||req)return;const at=o.acceptedAt||0;
+restore({rideId:o.id,from:o.pickupAddress||'موقع الزبون',to:o.dropoffAddress||'الوجهة',fare:+o.fare||0,km:+o.distanceKm||'—',min:+o.etaMin||'—',pay:o.payment==='wallet'?'المحفظة':'نقداً',
+pickLL:o.pickupLat!=null?[+o.pickupLat,+o.pickupLng]:null,dropLL:o.dropoffLat!=null?[+o.dropoffLat,+o.dropoffLng]:null,name:o.customerName||'زبون',phone:o.customerPhone||'',disc:+o.discountAmount||0,ts:+o.createdAt||0},
+o.startedAt>=at?2:o.arrivedAt>=at?1:0)}).catch(()=>{});
+})();
 const CaptainApp=window.CaptainApp={
 onExit(){toast('العودة إلى الصفحة الرئيسية')},
 setProfile(p){Object.assign(S.profile,p);save()},
@@ -811,7 +797,6 @@ regView();watchReg();watchShop();watchBal();
 draw();setTimeout(()=>toast(Fb.ready?'متصل بـ Firebase · v6':'وضع تجريبي: Firebase لم يُحمَّل'),1500);if(S.want==null)S.want=S.online;
 if(S.want&&!S.online&&S.reg.status==='approved'&&S.balance>S.limit){S.online=true}
 if(S.online)follow=true;startGPS();try{navigator.geolocation&&navigator.geolocation.getCurrentPosition(gotFix,()=>{},{enableHighAccuracy:false,maximumAge:600000,timeout:15000})}catch(e){}if(S.online){Fb.setOnline(true,capId());S.since=Date.now();spawnT=setInterval(spawn,10000)}
-// يبقى الاتصال قائماً حتى يطفئه الكابتن بنفسه: إن انطفأ لأي سبب آخر يُستأنف تلقائياً
 setInterval(()=>{if(S.want&&!S.online&&S.reg.status==='approved'&&S.balance>S.limit){S.online=true;S.since=Date.now();save();Fb.setOnline(true,capId());draw()}},4000);
 setInterval(()=>{if(S.online&&Fb.ready)Fb.ping(capId())},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.online&&Fb.ready)Fb.ping(capId())});})();
@@ -820,5 +805,6 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.online&
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(e=>console.warn('SW:',e)));
 </script>
 <script src="saree-otp.js?v=1" data-app="captain"></script>
+<script src="saree-offline.js?v=1"></script>
 </body>
 </html>
