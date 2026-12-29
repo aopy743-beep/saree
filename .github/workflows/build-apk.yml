@@ -54,12 +54,14 @@ jobs:
       - name: Create Android project
         run: |
           mkdir www
-          find . -maxdepth 1 -type f \( -name '*.html' -o -name '*.js' -o -name '*.json' -o -name '*.css' -o -name '*.png' -o -name '*.jpg' -o -name '*.svg' -o -name '*.webp' \) ! -name '*admin*' ! -name 'package*.json' -exec cp {} www/ \;
+          find . -maxdepth 1 -type f \( -name '*.html' -o -name '*.js' -o -name '*.json' -o -name '*.css' -o -name '*.png' -o -name '*.jpg' -o -name '*.svg' -o -name '*.webp' \) ! -name '*admin*' ! -name 'package*.json' ! -name 'google-services.json' -exec cp {} www/ \;
           test -f www/index.html
           npm init -y
-          npm install @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8
+          npm install @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8 @capacitor/push-notifications@8
           npx cap init "سريع كابتن" "com.taxisaree.captain" --web-dir www
           npx cap add android
+          test -f google-services.json
+          cp google-services.json android/app/google-services.json
           sed -i 's/<application/<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" \/>\n<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" \/>\n<application/' android/app/src/main/AndroidManifest.xml
           sed -i "s/versionCode 1/versionCode ${GITHUB_RUN_NUMBER}/" android/app/build.gradle
 
