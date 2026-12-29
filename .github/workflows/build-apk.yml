@@ -68,6 +68,8 @@ jobs:
       - name: App icon
         run: |
           test -f captain-512.png
+          sudo apt-get update
+          sudo apt-get install -y imagemagick
           rm -rf android/app/src/main/res/mipmap-anydpi-v26
           for f in android/app/src/main/res/mipmap-*/ic_launcher*.png; do
             n=$(identify -format %w "$f"); convert captain-512.png -resize ${n}x${n} "$f"
