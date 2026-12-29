@@ -65,6 +65,7 @@ main{max-width:1040px;margin:auto;padding:16px}
 <div id="zoom"><img alt=""></div>
 <div id="toast"></div>
 
+<script src="saree-push.js?v=1"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -365,7 +366,7 @@ function ntfDlg(to){
   <div class="row"><button class="btn k" id="nsd">إرسال</button><button class="btn l" id="x">إلغاء</button></div>`);
   $('#x').onclick=close;
   $('#nsd').onclick=()=>{const ti=$('#nti').value.trim(),bd=$('#nbd').value.trim();if(!ti||!bd)return toast('اكتب العنوان والنص');
-    $('#nsd').disabled=true;db.collection('captain_notifications').add({to:$('#nto').value,title:ti,body:bd,createdAt:Date.now(),by:me.email}).then(()=>{close();toast('تم إرسال الإشعار')}).catch(()=>{$('#nsd').disabled=false;toast('تعذر الإرسال، تحقق من القواعد')})};
+    $('#nsd').disabled=true;db.collection('captain_notifications').add({to:$('#nto').value,title:ti,body:bd,createdAt:Date.now(),by:me.email}).then(ref=>{SareePush.send('notice',ref.id);close();toast('تم إرسال الإشعار')}).catch(()=>{$('#nsd').disabled=false;toast('تعذر الإرسال، تحقق من القواعد')})};
 }
 
 /* حظر وتفعيل + أداء الكابتن داخل نافذته */
