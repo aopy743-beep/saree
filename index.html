@@ -139,6 +139,7 @@ button:focus-visible{outline:3px solid var(--org);outline-offset:2px}
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css">
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
 <script>try{maplibregl.setRTLTextPlugin("https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js",true)}catch(e){}</script>
+<script src="saree-push.js?v=1"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
@@ -177,7 +178,7 @@ window.__pumpNow&&window.__pumpNow()})
 addEventListener('pagehide',()=>{if(db&&cap)C('captains').doc(cap).update({online:false,lastSeen:Date.now()}).catch(noop)});
 const api={
 get live(){return !!db&&!!cap},
-setOnline(on,id){ try{if(window.CaptainApp&&CaptainApp.keep)CaptainApp.keep(on)}catch(e){} if(!db)return;if(on){
+setOnline(on,id){ if(window.SareePush)SareePush.duty(on); try{if(window.CaptainApp&&CaptainApp.keep)CaptainApp.keep(on)}catch(e){} if(!db)return;if(on){
 cap=id;
 C('captains').doc(id).update({online:true,lastSeen:Date.now()}).catch(noop);
 if(unRides)unRides();
@@ -197,7 +198,7 @@ ping(id){if(db&&id)C('captains').doc(id).update({online:true,lastSeen:Date.now()
 check(rideId){return C('rides').doc(rideId).get({source:'server'}).then(s=>{if(!s.exists)return false;const d=s.data(),a=d.alive||d.createdAt||0;return d.status==='pending'&&a>0&&Date.now()-a<=180000})},
 accept(rideId,id,info){const ref=C('rides').doc(rideId);
 return db.runTransaction(tx=>tx.get(ref).then(s=>{
-if(!s.exists)return false;const dd=s.data(),al=dd.alive||dd.createdAt||0;if(dd.status!=='pending'||(al&&Date.now()-al>300000))return false;tx.update(ref,Object.assign({status:'accepted',captainId:id,acceptedAt:Date.now()},info||{}));return true}));
+if(!s.exists)return false;const dd=s.data(),al=dd.alive||dd.createdAt||0;if(dd.status!=='pending'||(al&&Date.now()-al>300000))return false;tx.update(ref,Object.assign({status:'accepted',captainId:id,acceptedAt:Date.now()},info||{}));return true})).then(ok=>{if(ok&&window.SareePush)SareePush.send('ride_accepted',rideId);return ok});
 },
 loc(lat,lng){if(db&&cap)C('captain_locations').doc(cap).set({lat,lng,cell:cellOf(lat,lng),lastUpdated:Date.now()}).catch(noop)},
 get ready(){return !!db},
@@ -217,7 +218,7 @@ resubmitTopup(id,ref,receipt,prevNote){
 return (receipt?C('recharge_receipts').doc(id).set({img:receipt}):Promise.resolve())
 .then(()=>C('recharge_requests').doc(id).update({ref:String(ref),status:'pending',note:'',prevNote:String(prevNote||''),resubmits:FV.increment(1),resubmittedAt:Date.now()}))},
 watchTopups(id,cb){if(db)C('recharge_requests').where('capId','==',id).onSnapshot(s=>{const a=[];s.forEach(c=>a.push(Object.assign({},c.data(),{id:c.id})));cb(a)},noop)},
-update(rideId,data){if(db&&rideId)C('rides').doc(rideId).update(data).catch(noop)},
+update(rideId,data){if(db&&rideId)C('rides').doc(rideId).update(data).then(()=>{if(data.status==='completed'&&window.SareePush)SareePush.send('ride_completed',rideId)}).catch(noop)},
 watchRide(rideId,cb){if(!db||!rideId)return()=>{};return C('rides').doc(rideId).onSnapshot(s=>cb(s.exists?s.data():null),noop)},
 ev(id,type,rideId,extra){if(db&&id)C('captain_events').add(Object.assign({captainId:id,type:type,rideId:rideId||'',ts:Date.now()},extra||{})).catch(noop)},
 watchNtf(cb){if(!db)return()=>{};return C('captain_notifications').orderBy('createdAt','desc').limit(20).onSnapshot(s=>{const a=[];s.forEach(d=>a.push(d.data()));cb(a)},noop)},
@@ -239,7 +240,7 @@ const AREAS=['المنصور','الكرادة','الجادرية','الأعظم�
 const D={balance:57750,limit:-10000,online:false,onMs:0,trips:[],gov:null,dest:null,claimed:[],profile:{name:'',phone:'',color:''},reg:{status:'none',note:'',fix:[],d:{}},topups:[],set:{cash:true,wallet:true,sound:true,autoStart:true,nav:'google',radius:3}};
 let S=D;try{S=Object.assign({},D,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 S.set=Object.assign({},D.set,S.set||{});try{S.skip=S.skip||{};const n0=Date.now();Object.keys(S.skip).forEach(k=>{if(n0-S.skip[k]>864e5)delete S.skip[k]})}catch(e){}S.set.wallet=false;S.set.autoStart=false;
-const capId=()=>S.profile.cid||('cap_'+String(S.profile.phone).replace(/\D/g,''));try{if(!S.profile.cid&&String(S.profile.phone||'').replace(/\D/g,'')){S.profile.cid=capId();localStorage.setItem(KEY,JSON.stringify(S))}}catch(e){}
+const capId=()=>S.profile.cid||('cap_'+String(S.profile.phone).replace(/\D/g,''));if(window.SareePush)SareePush.init(capId);try{if(!S.profile.cid&&String(S.profile.phone||'').replace(/\D/g,'')){S.profile.cid=capId();localStorage.setItem(KEY,JSON.stringify(S))}}catch(e){}
 const tryAccept=(r0,n)=>Fb.accept(r0.rideId,capId(),carInfo()).catch(e=>n>0?new Promise(res=>setTimeout(res,700)).then(()=>tryAccept(r0,n-1)):Promise.reject(e));
 const carInfo=()=>{const d=(S.reg&&S.reg.d)||{};return{captainName:S.profile.name||d.name||'',captainPhone:S.profile.phone||d.phone||'',captainCar:[d.make,d.year].filter(Boolean).join(' '),carColor:S.profile.color||'',plateNumber:d.plate||''}};
 const fd=m=>m<950?Math.max(50,Math.round(m/50)*50)+' م':(m/1000).toFixed(1)+' كم';
