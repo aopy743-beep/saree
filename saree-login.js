@@ -5,6 +5,18 @@
   // الدخول على النسخة الأساسية حتى تعرف القواعد صاحب كتابة المحفظة
   var auth = firebase.auth(), db = firebase.firestore();
 
+  // طلبات REST المباشرة إلى Firestore لا ترسل الهوية، فنضيفها هنا
+  var plainFetch = window.fetch.bind(window);
+  window.fetch = function (url, opts) {
+    var u = auth.currentUser;
+    if (!u || String(url).indexOf("https://firestore.googleapis.com/") !== 0) return plainFetch(url, opts);
+    return u.getIdToken().then(function (t) {
+      var o = Object.assign({}, opts);
+      o.headers = Object.assign({}, o.headers, { Authorization: "Bearer " + t });
+      return plainFetch(url, o);
+    });
+  };
+
   var btn = document.createElement("button");
   btn.type = "button";
   btn.style.cssText = "position:fixed;left:12px;top:calc(env(safe-area-inset-top,0px) + 70px);z-index:9000;border:0;border-radius:20px;padding:10px 14px;background:#0F172A;color:#fff;font:600 14px inherit;display:none";
@@ -17,14 +29,27 @@
     btn.textContent = st === "none" ? "لدي حساب — دخول" : "تأمين حسابي";
     btn.style.display = st !== "none" && approved ? "none" : "block";
   }
-  auth.onAuthStateChanged(async function (u) {
+  var stop = null;
+  auth.onAuthStateChanged(function (u) {
     approved = false;
-    if (u) try {
-      var d = await db.collection("captain_devices").doc(u.uid).get();
+    if (stop) { stop(); stop = null; }
+    if (u) stop = db.collection("captain_devices").doc(u.uid).onSnapshot(function (d) {
       approved = d.exists && d.data().ok === true;
-    } catch (e) {}
+      refresh();
+    }, function () {});
     refresh();
   });
+  // لا تُعرض الطلبات على هاتف لم تتم الموافقة عليه
+  function guard() {
+    var app = window.CaptainApp;
+    if (!app || app.guarded || !app.pushRequest) return;
+    app.guarded = true;
+    var push = app.pushRequest, alertBg = app.bgAlert;
+    app.pushRequest = function () { return approved ? push.apply(app, arguments) : false; };
+    if (alertBg) app.bgAlert = function () { if (approved) return alertBg.apply(app, arguments); };
+  }
+  guard();
+  setInterval(guard, 500);
   refresh();
   setInterval(refresh, 3000);
 
