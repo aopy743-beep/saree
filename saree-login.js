@@ -2,21 +2,29 @@
 (function () {
   "use strict";
   if (!window.firebase || !firebase.apps.length || !firebase.auth) return;
-  // نسخة منفصلة حتى لا يتأثر دخول الأدمن على المتصفح نفسه
-  var app = firebase.initializeApp(firebase.apps[0].options, "caplogin");
-  var auth = app.auth(), db = app.firestore();
-  try { db.settings({ experimentalForceLongPolling: true, merge: true }); } catch (e) {}
+  // الدخول على النسخة الأساسية حتى تعرف القواعد صاحب كتابة المحفظة
+  var auth = firebase.auth(), db = firebase.firestore();
 
   var btn = document.createElement("button");
   btn.type = "button";
   btn.style.cssText = "position:fixed;left:12px;top:calc(env(safe-area-inset-top,0px) + 70px);z-index:9000;border:0;border-radius:20px;padding:10px 14px;background:#0F172A;color:#fff;font:600 14px inherit;display:none";
   document.body.appendChild(btn);
 
-  // الزر يظهر فقط لمن لم يسجّل على هذا الهاتف
+  // الزر يظهر لكل هاتف لم تتم الموافقة عليه بعد
+  var approved = false;
   function refresh() {
-    btn.textContent = "لدي حساب — دخول";
-    btn.style.display = window.SareeCap.status() === "none" ? "block" : "none";
+    var st = window.SareeCap.status();
+    btn.textContent = st === "none" ? "لدي حساب — دخول" : "تأمين حسابي";
+    btn.style.display = st !== "none" && approved ? "none" : "block";
   }
+  auth.onAuthStateChanged(async function (u) {
+    approved = false;
+    if (u) try {
+      var d = await db.collection("captain_devices").doc(u.uid).get();
+      approved = d.exists && d.data().ok === true;
+    } catch (e) {}
+    refresh();
+  });
   refresh();
   setInterval(refresh, 3000);
 
@@ -60,17 +68,15 @@
         if (!cap.exists) return say("لا يوجد حساب كابتن بهذا الرقم، سجّل أولاً");
         var email = "cap" + n + "@captain.saree.app";
         var cred = isNew ? await auth.createUserWithEmailAndPassword(email, pw) : await auth.signInWithEmailAndPassword(email, pw);
-        var ref = db.collection("captain_auth").doc(id), link = await ref.get();
+        var ref = db.collection("captain_devices").doc(cred.user.uid), link = await ref.get();
         if (!link.exists) {
-          await ref.set({ uid: cred.user.uid, ok: false, createdAt: Date.now() });
-          await auth.signOut();
+          await ref.set({ capId: id, ok: false, createdAt: Date.now() });
           return say("أُرسل طلبك للإدارة. بعد الموافقة اضغط «دخول»");
         }
-        if (link.data().uid !== cred.user.uid || !link.data().ok) {
-          var wait = link.data().uid === cred.user.uid;
-          await auth.signOut();
-          return say(wait ? "بانتظار موافقة الإدارة" : "هذا الحساب مرتبط بدخول آخر، راجع الإدارة");
-        }
+        if (link.data().capId !== id) return say("هذا الدخول مرتبط بحساب آخر، راجع الإدارة");
+        if (!link.data().ok) return say("بانتظار موافقة الإدارة");
+        approved = true;
+        if (window.SareeCap.status() !== "none") { box.remove(); return refresh(); }
         var c = cap.data();
         window.SareeCap.restore({ name: c.name, phone: c.phone, cid: id },
           { name: c.name, phone: c.phone, car: c.car, year: c.year, plate: c.plate },
