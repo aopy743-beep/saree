@@ -141,6 +141,7 @@ button:focus-visible{outline:3px solid var(--org);outline-offset:2px}
 <script>try{maplibregl.setRTLTextPlugin("https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js",true)}catch(e){}</script>
 <script src="saree-push.js?v=1"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
 const firebaseConfig={
@@ -239,7 +240,7 @@ const KEY='cap2_state',FEE=.12,GOVS=['بغداد','البصرة','نينوى','�
 const AREAS=['المنصور','الكرادة','الجادرية','الأعظمية','زيونة','الكاظمية','اليرموك','الدورة','بغداد الجديدة','العلاوي'];
 const D={balance:57750,limit:-10000,online:false,onMs:0,trips:[],gov:null,dest:null,claimed:[],profile:{name:'',phone:'',color:''},reg:{status:'none',note:'',fix:[],d:{}},topups:[],set:{cash:true,wallet:true,sound:true,autoStart:true,nav:'google',radius:3}};
 let S=D;try{S=Object.assign({},D,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
-S.set=Object.assign({},D.set,S.set||{});try{S.skip=S.skip||{};const n0=Date.now();Object.keys(S.skip).forEach(k=>{if(n0-S.skip[k]>864e5)delete S.skip[k]})}catch(e){}S.set.wallet=false;S.set.autoStart=false;
+S.set=Object.assign({},D.set,S.set||{});window.SareeCap={status:()=>S.reg.status,restore:(p,d,st)=>{S.profile=Object.assign({},S.profile,p);S.reg.d=Object.assign({},S.reg.d,d);S.reg.status=st;save();location.reload()}};try{S.skip=S.skip||{};const n0=Date.now();Object.keys(S.skip).forEach(k=>{if(n0-S.skip[k]>864e5)delete S.skip[k]})}catch(e){}S.set.wallet=false;S.set.autoStart=false;
 const capId=()=>S.profile.cid||('cap_'+String(S.profile.phone).replace(/\D/g,''));if(window.SareePush)SareePush.init(capId);try{if(!S.profile.cid&&String(S.profile.phone||'').replace(/\D/g,'')){S.profile.cid=capId();localStorage.setItem(KEY,JSON.stringify(S))}}catch(e){}
 const tryAccept=(r0,n)=>Fb.accept(r0.rideId,capId(),carInfo()).catch(e=>n>0?new Promise(res=>setTimeout(res,700)).then(()=>tryAccept(r0,n-1)):Promise.reject(e));
 const carInfo=()=>{const d=(S.reg&&S.reg.d)||{};return{captainName:S.profile.name||d.name||'',captainPhone:S.profile.phone||d.phone||'',captainCar:[d.make,d.year].filter(Boolean).join(' '),carColor:S.profile.color||'',plateNumber:d.plate||''}};
@@ -812,5 +813,6 @@ if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWor
 </script>
 <script src="saree-otp.js?v=1" data-app="captain"></script>
 <script src="saree-offline.js?v=1"></script>
+<script src="saree-login.js?v=1"></script>
 </body>
 </html>
