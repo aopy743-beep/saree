@@ -9,7 +9,7 @@
   var plainFetch = window.fetch.bind(window);
   window.fetch = function (url, opts) {
     var u = auth.currentUser;
-    if (!u || String(url).indexOf("https://firestore.googleapis.com/") !== 0) return plainFetch(url, opts);
+    if (!u || String(url).indexOf("https://firestore.googleapis.com/v1/projects/") !== 0) return plainFetch(url, opts);
     return u.getIdToken().then(function (t) {
       var o = Object.assign({}, opts);
       o.headers = Object.assign({}, o.headers, { Authorization: "Bearer " + t });
