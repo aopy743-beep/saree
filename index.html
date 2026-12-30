@@ -455,7 +455,11 @@ setInterval(()=>{if(S.online&&!gpsOn()&&Date.now()-T0>60000&&Date.now()-(window.
 let rLine=null,pMk=null,dMk2=null,lastRoute={t:0,from:null,key:''},rtTxt='';
 const pinIcon=e=>L.divIcon({className:'',html:`<div style="font-size:30px;filter:drop-shadow(0 2px 3px #0006)">${e}</div>`,iconSize:[34,34],iconAnchor:[17,30]});
 function clearRoute(){[rLine,pMk,dMk2].forEach(l=>l&&map.removeLayer(l));rLine=pMk=dMk2=null;lastRoute={t:0,from:null,key:''};rtTxt=''}
-function fetchRoute(a,b){const c=new AbortController(),t=setTimeout(()=>c.abort(),9000);
+function osrmRoute(a,b){const c=new AbortController(),t=setTimeout(()=>c.abort(),9000);
+ return fetch('https://router.project-osrm.org/route/v1/driving/'+a[1]+','+a[0]+';'+b[1]+','+b[0]+'?overview=full&geometries=geojson',{signal:c.signal})
+ .then(r=>r.json()).then(j=>{clearTimeout(t);const x=j.routes&&j.routes[0];return x?{pts:x.geometry.coordinates.map(q=>[q[1],q[0]]),d:x.distance,t:x.duration}:null}).catch(()=>null)}
+function fetchRoute(a,b){return geoRoute(a,b).catch(()=>null).then(res=>res||osrmRoute(a,b))}
+function geoRoute(a,b){const c=new AbortController(),t=setTimeout(()=>c.abort(),9000);
 return fetch('https://api.geoapify.com/v1/routing?waypoints='+a[0]+','+a[1]+'|'+b[0]+','+b[1]+'&mode=drive&apiKey=d5877ff0b4974f3f84ccabaf4a4496c8',{signal:c.signal})
 .then(r=>r.json()).then(j=>{clearTimeout(t);const f=j.features&&j.features[0];if(!f)return null;const g=f.geometry,cs=g.type==='MultiLineString'?[].concat.apply([],g.coordinates):g.coordinates;return {pts:cs.map(q=>[q[1],q[0]]),d:f.properties.distance,t:f.properties.time}}).catch(()=>{clearTimeout(t);return null})}
 const setRt=()=>{const e=$('#rt');if(e)e.textContent=rtTxt||'جارٍ حساب المسار…'};
@@ -470,7 +474,7 @@ const L0=lastRoute,moved=L0.from?dist(L0.from,pos):1e9;
 if(key===L0.key&&moved<60&&Date.now()-L0.t<45000&&!(offRoute()&&Date.now()-L0.t>5000))return;
 const fresh=key!==L0.key;lastRoute={t:Date.now(),from:pos.slice(),key};
 fetchRoute(pos,tg).then(res=>{if(!active||lastRoute.key!==key)return;
-const pts=res?res.pts:[pos,tg];
+const pts=res?res.pts:[pos,tg];if(!res)lastRoute.t=Date.now()-35000;
 if(rLine)rLine.setLatLngs(pts).setStyle({dashArray:res?null:'8 10'});else rLine=L.polyline(pts,{color:'#FF7A1A',weight:6,opacity:.95,lineCap:'round',lineJoin:'round',dashArray:res?null:'8 10'}).addTo(map);
 const d=res?res.d:dist(pos,tg),m=res?Math.max(1,Math.round(res.t/60)):null;
 rtTxt=(key==='p'?'إلى الزبون: ':'إلى الوجهة: ')+(d/1000).toFixed(1)+' كم'+(m?' · '+m+' دقيقة':' (خط مباشر)');setRt();
@@ -522,8 +526,9 @@ $('#incV').textContent=fmt(earn);$('#app').classList.toggle('on',S.online);
 $('#st').classList.toggle('on',S.online);$('#stTx').textContent=active?'في رحلة':S.online?'متصل · تستقبل الطلبات':'غير متصل';
 $('#chips').style.display=active?'none':'flex';$('#loc').style.bottom=active?'300px':'290px';
 drawDest();
-if(active){const r=active.r;$('#home').innerHTML=`<div class="card"><div class="rq"><div style="flex:1"><div class="mut">${LBL[active.step]} · ${r.pay}</div><div class="fare">${fmt(r.fare)} <small style="font-size:15px">د.ع</small></div></div><div style="display:flex;gap:6px"><button class="btn l" id="tm" style="width:52px;padding:14px 0;text-align:center">💬</button>${r.phone?`<a href="tel:${String(r.phone).replace(/[^0-9+]/g,'')}" class="btn l" style="width:52px;padding:14px 0;text-align:center;text-decoration:none">📞</a>`:''}</div></div><div class="box" style="margin:0 0 8px"><div class="kv"><span>👤 الزبون</span><b>${esc(r.name||'زبون')}</b></div><div class="kv"><span>📞 الهاتف</span><b dir="ltr">${esc(r.phone||'—')}</b></div>${active.step<1&&pos&&r.pickLL?`<div class="kv"><span>📍 يبعد عنك</span><b>${fd(dist(pos,r.pickLL))}</b></div>`:''}${r.disc?`<div class="kv"><span>🎉 خصم أول رحلة</span><b>-${fmt(r.disc)}</b></div>`:''}</div><div class="steps">${[0,1,2].map(i=>`<i class="${i<active.step?'d':''}"></i>`).join('')}</div><div class="mut" id="rt" style="margin:0 0 8px;font-weight:600;color:var(--org)"></div><div class="tl"><p>${esc(r.from)}${adr(r.pickLL)}</p><p>${esc(r.to)}${adr(r.dropLL)}</p></div><div class="row"><button class="btn l" id="tc" style="flex:.5">إلغاء</button><button class="btn l" id="tn" style="flex:.6">🧭 تنقل</button><button class="btn" id="tx">${STEPS[active.step]}</button></div></div>`;
+if(active){const r=active.r;$('#home').innerHTML=`<div class="card"><div class="rq"><div style="flex:1"><div class="mut">${LBL[active.step]} · ${r.pay}</div><div class="fare">${fmt(r.fare)} <small style="font-size:15px">د.ع</small></div></div><div style="display:flex;gap:6px"><button class="btn l" id="tw" title="موقع الزبون" style="width:52px;padding:14px 0;text-align:center">📍</button><button class="btn l" id="tm" style="width:52px;padding:14px 0;text-align:center">💬</button>${r.phone?`<a href="tel:${String(r.phone).replace(/[^0-9+]/g,'')}" class="btn l" style="width:52px;padding:14px 0;text-align:center;text-decoration:none">📞</a>`:''}</div></div><div class="box" style="margin:0 0 8px"><div class="kv"><span>👤 الزبون</span><b>${esc(r.name||'زبون')}</b></div><div class="kv"><span>📞 الهاتف</span><b dir="ltr">${esc(r.phone||'—')}</b></div>${active.step<1&&pos&&r.pickLL?`<div class="kv"><span>📍 يبعد عنك</span><b>${fd(dist(pos,r.pickLL))}</b></div>`:''}${r.disc?`<div class="kv"><span>🎉 خصم أول رحلة</span><b>-${fmt(r.disc)}</b></div>`:''}</div><div class="steps">${[0,1,2].map(i=>`<i class="${i<active.step?'d':''}"></i>`).join('')}</div><div class="mut" id="rt" style="margin:0 0 8px;font-weight:600;color:var(--org)"></div><div class="tl"><p>${esc(r.from)}${adr(r.pickLL)}</p><p>${esc(r.to)}${adr(r.dropLL)}</p></div><div class="row"><button class="btn l" id="tc" style="flex:.5">إلغاء</button><button class="btn l" id="tn" style="flex:.6">🧭 تنقل</button><button class="btn" id="tx">${STEPS[active.step]}</button></div></div>`;
 $('#tx').onclick=()=>{if(active.step<2){active.step++;if(active.step===2)Fb.update(r.rideId,{startedAt:Date.now()});draw()}else finish()};
+$('#tw').onclick=()=>{const p=r.pickLL;if(!p)return toast('لا يوجد موقع للزبون');follow=false;const m=L.marker(p,{icon:pinIcon('🧍')}).addTo(map);setTimeout(()=>map.removeLayer(m),20000);map.fitBounds(L.latLngBounds(pos?[pos,p]:[p]),{paddingTopLeft:[40,110],paddingBottomRight:[40,240],maxZoom:17});toast('موقع الزبون · اضغط 🎯 للعودة إلى موقعك')};
 $('#tm').onclick=()=>{let un=null;modal('<h2>💬 المحادثة مع الزبون</h2><div id="cm" style="height:230px;overflow:auto;background:#f3f4f6;border-radius:12px;padding:8px;margin:8px 0;color:#111"></div><div class="row"><input id="ci" maxlength="300" placeholder="اكتب رسالة" style="flex:1;padding:12px;border-radius:12px;border:1px solid #d1d5db;font:inherit"><button class="btn" id="cs" style="flex:.45">إرسال</button></div><button class="btn l" id="cx" style="margin-top:8px">إغلاق</button>',()=>{un=Fb.watchMsgs(r.rideId,a=>{const b=$('#cm');if(!b)return;b.innerHTML=a.map(m=>`<div style="text-align:${m.sender==='captain'?'left':'right'};margin:4px 0"><span style="display:inline-block;max-width:80%;padding:6px 10px;border-radius:12px;background:${m.sender==='captain'?'#f97316':'#fff'};color:${m.sender==='captain'?'#fff':'#111'}">${esc(m.text||'')}</span></div>`).join('');b.scrollTop=b.scrollHeight});const send=()=>{const i=$('#ci'),v=i.value.trim();if(!v)return;Fb.sendMsg(r.rideId,v);i.value=''};$('#cs').onclick=send;$('#ci').onkeydown=e=>{if(e.key==='Enter')send()};$('#cx').onclick=()=>{if(un)un();closeM()}})};
 $('#tn').onclick=()=>{const p=active.step<1?r.pickLL:r.dropLL;if(!p)return toast('لا توجد إحداثيات لهذه الوجهة');openNav(p)};
 $('#tc').onclick=()=>{lock=true;modal('<h2>إلغاء الرحلة؟</h2><p class="mut">كثرة الإلغاء تؤثر على تقييمك.</p><div class="row"><button class="btn l" id="n">تراجع</button><button class="btn r" id="y">نعم، إلغاء</button></div>',()=>{$('#n').onclick=()=>{lock=false;closeM()};$('#y').onclick=()=>{lock=false;stopWatch();S.skip=S.skip||{};S.skip[active.r.rideId]=Date.now();save();Fb.ev(capId(),'cancel',active.r.rideId);Fb.update(active.r.rideId,{status:'pending',captainId:null,acceptedAt:null});active=null;closeM();draw();toast('تم إلغاء الرحلة')}})};
@@ -803,16 +808,4 @@ if(S.reg.status!=='approved'&&S.online){S.online=false;S.since=null;save()}
 regView();watchReg();watchShop();watchBal();
 draw();setTimeout(()=>toast(Fb.ready?'متصل بـ Firebase · v6':'وضع تجريبي: Firebase لم يُحمَّل'),1500);if(S.want==null)S.want=S.online;
 if(S.want&&!S.online&&S.reg.status==='approved'&&S.balance>S.limit){S.online=true}
-if(S.online)follow=true;startGPS();try{navigator.geolocation&&navigator.geolocation.getCurrentPosition(gotFix,()=>{},{enableHighAccuracy:false,maximumAge:600000,timeout:15000})}catch(e){}if(S.online){Fb.setOnline(true,capId());S.since=Date.now();spawnT=setInterval(spawn,10000)}
-setInterval(()=>{if(S.want&&!S.online&&S.reg.status==='approved'&&S.balance>S.limit){S.online=true;S.since=Date.now();save();Fb.setOnline(true,capId());draw()}},4000);
-setInterval(()=>{if(S.online&&Fb.ready)Fb.ping(capId())},60000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.online&&Fb.ready)Fb.ping(capId())});})();
-</script>
-<script>
-if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(e=>console.warn('SW:',e)));
-</script>
-<script src="saree-otp.js?v=1" data-app="captain"></script>
-<script src="saree-offline.js?v=1"></script>
-<script src="saree-login.js?v=1"></script>
-</body>
-</html>
+if(S.online)follow=true;start
