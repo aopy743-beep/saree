@@ -165,7 +165,7 @@ name:r.customerName||'زبون',phone:r.customerPhone||'',disc:+r.discountAmount
 const cellOf=(a,b)=>Math.floor(a/0.06)+'_'+Math.floor(b/0.06),around=p=>[-1,0,1].flatMap(i=>[-1,0,1].map(j=>cellOf(p[0]+i*0.06,p[1]+j*0.06)));
 let poll=null,pulling=false,fastUntil=0,lastPull=0;
 const val=v=>v.stringValue!==undefined?v.stringValue:v.integerValue!==undefined?+v.integerValue:v.doubleValue!==undefined?v.doubleValue:v.booleanValue!==undefined?v.booleanValue:null;
-const pull=()=>{if(pulling||!window.__pos||!navigator.onLine||(window.CaptainApp&&CaptainApp.busy()))return;if(Date.now()>fastUntil&&Date.now()-lastPull<9800)return;pulling=true;lastPull=Date.now();
+const pull=()=>{if(pulling||!window.__pos||!navigator.onLine||(window.CaptainApp&&CaptainApp.busy()))return;if(Date.now()>fastUntil&&Date.now()-lastPull<30000)return;pulling=true;lastPull=Date.now();
 const ac=new AbortController(),t=setTimeout(()=>ac.abort(),10000);
 fetch('https://firestore.googleapis.com/v1/projects/'+firebaseConfig.projectId+'/databases/(default)/documents:runQuery?key='+firebaseConfig.apiKey,{method:'POST',cache:'no-store',signal:ac.signal,
 body:JSON.stringify({structuredQuery:{from:[{collectionId:'rides'}],where:{compositeFilter:{op:'AND',filters:[{fieldFilter:{field:{fieldPath:'cell'},op:'IN',value:{arrayValue:{values:around(window.__pos).map(c=>({stringValue:c}))}}}},{fieldFilter:{field:{fieldPath:'status'},op:'EQUAL',value:{stringValue:'pending'}}}]}},limit:30}})})
@@ -282,7 +282,7 @@ if(firstFix||(p.coords.speed||0)>1.5||Math.hypot(...toXY(nw,pos))>Math.min(8,acc
 if(firstFix){firstFix=false;map.setView(pos,16)}else if(follow&&!active&&S.online)map.panTo(pos,{animate:true,duration:.8});
 nav();
 window.__pos=pos;const since=Date.now()-lastPush;
-if(since>60000||(since>8000&&(!lastSent||dist(pos,lastSent)>25))){lastPush=Date.now();lastSent=pos;if(S.online){Fb.loc(pos[0],pos[1]);if(active&&active.ok!==false)Fb.update(active.r.rideId,{captainLat:pos[0],captainLng:pos[1]})}}
+if(since>60000||(since>(active?8000:20000)&&(!lastSent||dist(pos,lastSent)>(active?25:100)))){lastPush=Date.now();lastSent=pos;if(S.online){Fb.loc(pos[0],pos[1]);if(active&&active.ok!==false)Fb.update(active.r.rideId,{captainLat:pos[0],captainLng:pos[1]})}}
 if(active){checkArrive();syncRoute()}
 try{syncRng()}catch(e){}
 window.__pumpNow&&window.__pumpNow()}
