@@ -1,23 +1,14 @@
 /* إشعارات سريع: يحفظ رمز الجهاز ويبلّغ الخادم بالأحداث */
 (function () {
   "use strict";
-  // تشخيص مؤقت: إذا بقيت الشاشة الرئيسية فارغة يُكتب السبب عليها
-  var errors = [];
-  window.addEventListener("error", function (e) {
-    var t = e.target;
-    errors.push(t && t !== window && t.src ? "لم يُحمّل: " + t.src : e.message + " @" + String(e.filename || "").split("/").pop() + ":" + e.lineno);
-  }, true);
-  setTimeout(function () {
-    var home = document.getElementById("home");
-    if (!home || home.innerHTML.trim()) return;
-    var missing = [["leaflet", window.L], ["leaflet-rotate", window.L && window.L.Map && window.L.Map.prototype.setBearing],
-      ["maplibre", window.maplibregl], ["firebase", window.firebase]].filter(function (x) { return !x[1]; }).map(function (x) { return x[0]; });
-    var box = document.createElement("pre");
-    box.dir = "ltr";
-    box.style.cssText = "position:fixed;left:8px;right:8px;top:300px;z-index:99999;background:#fff;color:#c00;border:2px solid #c00;padding:10px;font-size:13px;white-space:pre-wrap";
-    box.textContent = "missing: " + (missing.join(", ") || "none") + "\n" + (errors.slice(0, 5).join("\n") || "no errors captured");
-    document.body.appendChild(box);
-  }, 8000);
+  // شريط تشخيص مؤقت أعلى الشاشة
+  function note(text) {
+    var d = document.createElement("div");
+    d.textContent = text;
+    d.style.cssText = "position:fixed;left:8px;right:8px;top:90px;z-index:99999;background:#111827;color:#fff;padding:12px;border-radius:12px;font-size:14px;text-align:center;direction:rtl";
+    (document.body || document.documentElement).appendChild(d);
+    setTimeout(function () { d.remove(); }, 9000);
+  }
   var SERVER = "https://saree-push.netlify.app/.netlify/functions/push";
   var token = "", saved = "", duty = true, owner = function () { return ""; };
 
@@ -62,8 +53,13 @@
     owner = getOwner;
     var P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.PushNotifications;
     if (!P) return; // المتصفح العادي: لا إشعارات أصلية
+    P.addListener("registrationError", function (e) { note("فشل تسجيل الإشعارات: " + ((e && e.error) || "")); });
+    P.addListener("pushNotificationReceived", function (n) { note("📩 استلم التطبيق: " + ((n && n.title) || "")); });
+    if (P.createChannel) Promise.resolve(P.createChannel({ id: "saree", name: "تنبيهات سريع", importance: 5, visibility: 1, vibration: true })).catch(function () {});
+    var perm = "؟";
+    setTimeout(function () { note("إشعارات: الإذن " + perm + " · الرمز " + (token ? "موجود" : "غير موجود")); }, 6000);
     P.addListener("registration", function (t) { token = t.value; save(); });
-    P.requestPermissions().then(function (r) { if (r.receive === "granted") P.register(); });
+    P.requestPermissions().then(function (r) { perm = r.receive; if (r.receive === "granted") P.register(); }).catch(function () { perm = "خطأ"; });
     setInterval(save, 5000);
   }
 
