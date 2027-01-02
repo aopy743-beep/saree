@@ -81,3 +81,14 @@ for path, old, new in ((index, "if(exitArm){history.back();return}", "if(exitArm
 html, n = re.subn(r"<body[^>]*>", lambda m: m.group(0) + back, read(index), count=1)
 assert n == 1
 write(index, html)
+
+# 5) خريطة الكابتن: تبقى OpenFreeMap حتى لو تأخرت، والاحتياطية مؤقتة فقط
+text = read(index)
+for old, new in (
+    ("const timer=setTimeout(()=>{if(!glReady)rasterFallback()},15000);",
+     "const timer=setTimeout(()=>{if(!glReady&&!map.hasLayer(tiles))tiles.addTo(map)},15000);"),
+    ("clearTimeout(timer);glReady=true;", "clearTimeout(timer);glReady=true;if(map.hasLayer(tiles))map.removeLayer(tiles);"),
+    ("خرائط وتوجيه Geoapify · © مساهمو OpenStreetMap", "خرائط OpenFreeMap © OpenMapTiles<br>بيانات OpenStreetMap · توجيه Geoapify"),
+):
+    if old in text: text = text.replace(old, new)
+write(index, text)
