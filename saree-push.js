@@ -27,6 +27,17 @@
     var D = window.firebase && firebase.firestore && firebase.firestore.DocumentReference;
     if (hooked || !D) return;
     hooked = true;
+    // نطاق الكابتن يُحفظ مع موقعه ليعرف الخادم من القريب
+    var set = D.prototype.set;
+    D.prototype.set = function (data) {
+      if (data && this.parent.id === "captain_locations") {
+        try {
+          var st = JSON.parse(localStorage.getItem("cap2_state") || "{}");
+          data.radius = (st.set && st.set.radius) || 3;
+        } catch (e) {}
+      }
+      return set.apply(this, arguments);
+    };
     var update = D.prototype.update;
     D.prototype.update = function (data) {
       var ref = this;
